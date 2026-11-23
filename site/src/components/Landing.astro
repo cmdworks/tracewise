@@ -2,6 +2,7 @@
 import CopyCommand from "./landing/CopyCommand";
 import UseItYourWay from "./landing/UseItYourWay";
 import HeroVideo from "./landing/HeroVideo";
+import HeroAnimation from "./landing/HeroAnimation";
 import { MagnifyingGlass, ArrowCounterClockwise, AppWindow, Code, SlidersHorizontal } from "@phosphor-icons/react";
 import "../styles/landing.css";
 
@@ -42,7 +43,7 @@ const guides = [
     <div class="hero-install">
       <CopyCommand client:load note="macOS, Apple silicon and Intel. No sudo. It asks how much to watch, then sets everything up." />
     </div>
-    <HeroVideo client:load base={base} />
+    <HeroAnimation client:load />
   </section>
 
   <section class="block" aria-labelledby="need">
@@ -59,6 +60,12 @@ const guides = [
         </li>
       ))}
     </ul>
+  </section>
+
+  <section class="block" aria-labelledby="watch">
+    <h2 id="watch">See it in 22 seconds</h2>
+    <p class="lead">The launch video: who wrote that line, why, the desktop app, Zed, and undo.</p>
+    <HeroVideo client:visible base={base} />
   </section>
 
   <section class="block use" aria-labelledby="use">
