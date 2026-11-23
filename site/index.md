@@ -9,14 +9,11 @@ hero:
   tagline: Who changed every line, when, and why — you, a coding agent, a script or git. Recorded. Explained. Reversible.
   actions:
     - theme: brand
+      text: Install
+      link: /install
+    - theme: alt
       text: Get started
       link: /docs/getting-started
-    - theme: alt
-      text: Download
-      link: /download
-    - theme: alt
-      text: Use it
-      link: "#showcase"
     - theme: alt
       text: View on GitHub
       link: https://github.com/cmdworks/tracewise

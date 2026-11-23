@@ -4,19 +4,21 @@ import { withBase } from "vitepress";
 import terminal from "@phosphor-icons/core/assets/duotone/terminal-window-duotone.svg?raw";
 import appWindow from "@phosphor-icons/core/assets/duotone/app-window-duotone.svg?raw";
 import codeIcon from "@phosphor-icons/core/assets/duotone/code-duotone.svg?raw";
-import copyIcon from "@phosphor-icons/core/assets/duotone/copy-duotone.svg?raw";
-import checkIcon from "@phosphor-icons/core/assets/duotone/check-circle-duotone.svg?raw";
 import download from "@phosphor-icons/core/assets/duotone/download-simple-duotone.svg?raw";
 import book from "@phosphor-icons/core/assets/duotone/book-open-duotone.svg?raw";
 
-const installCmd = "curl -fsSL https://raw.githubusercontent.com/cmdworks/tracewise/main/scripts/install.sh | sh";
 const tabs = [
   { id: "cli", label: "CLI", icon: terminal },
   { id: "app", label: "Desktop app", icon: appWindow },
   { id: "editors", label: "Editors", icon: codeIcon },
 ] as const;
 const active = ref<"cli" | "app" | "editors">("cli");
-const copied = ref(false);
+const shots = [
+  { id: "timeline", label: "Timeline", src: "/screens/app-timeline.png", alt: "The Tracewise desktop app: a timeline of changes with who made each one and why" },
+  { id: "inspector", label: "A change", src: "/screens/app-inspector.png", alt: "One change opened: the agent, the reason and the diff" },
+  { id: "blame", label: "Line by line", src: "/screens/app-blame.png", alt: "The Files tab: each line of a file with the agent that wrote it and the reason" },
+] as const;
+const shot = ref(0);
 const buttons = ref<HTMLButtonElement[]>([]);
 
 // arrow keys move between tabs, as in the ARIA tabs pattern
@@ -30,15 +32,6 @@ async function onKey(e: KeyboardEvent, i: number) {
   buttons.value[n]?.focus();
 }
 
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(installCmd);
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 1800);
-  } catch {
-    // the command is on screen; copying is a convenience
-  }
-}
 </script>
 
 <template>
@@ -85,14 +78,7 @@ async function copy() {
           <li><b>Shell and git wrappers</b> attribute changes made by commands and scripts.</li>
           <li><b>You choose how much it watches</b>: agents only, agents and your terminal, or everything (<code>tracewise capture</code>).</li>
         </ul>
-        <div class="cmd">
-          <code>{{ installCmd }}</code>
-          <button type="button" class="copy" :aria-label="copied ? 'Copied' : 'Copy the install command'" @click="copy">
-            <span aria-hidden="true" v-html="copied ? checkIcon : copyIcon" />
-          </button>
-          <span class="sr" role="status">{{ copied ? "Copied to the clipboard" : "" }}</span>
-        </div>
-        <p class="note">macOS, Apple silicon and Intel. No <code>sudo</code>.</p>
+        <p class="note">Install it with the one line at the top of this page: macOS, Apple silicon and Intel, no <code>sudo</code>.</p>
         <div class="actions">
           <a class="btn primary" :href="withBase('/docs/getting-started')"><span aria-hidden="true" v-html="book" />Getting started</a>
           <a class="btn" :href="withBase('/docs/commands')">All commands</a>
@@ -102,13 +88,12 @@ async function copy() {
 
     <div v-show="active === 'app'" id="panel-app" role="tabpanel" aria-labelledby="tab-app" tabindex="0" class="panel app">
       <div class="shots">
+        <div class="shotbar" role="group" aria-label="Screenshots of the desktop app">
+          <button v-for="(x, i) in shots" :key="x.id" type="button" :aria-pressed="shot === i" :class="{ on: shot === i }" @click="shot = i">{{ x.label }}</button>
+        </div>
         <figure class="shot">
           <div class="bar"><i /><i /><i /></div>
-          <img :src="withBase('/screens/app-timeline.png')" width="1920" height="1080" loading="lazy" alt="The Tracewise desktop app: a timeline of changes with who made each one and why, and the selected change's diff on the right" />
-        </figure>
-        <figure class="shot">
-          <div class="bar"><i /><i /><i /></div>
-          <img :src="withBase('/screens/app-blame.png')" width="1920" height="1080" loading="lazy" alt="The Files tab: each line of a file with the agent that wrote it and the reason" />
+          <img v-for="(x, i) in shots" v-show="shot === i" :key="x.id" :src="withBase(x.src)" width="1920" height="1080" loading="lazy" :alt="x.alt" />
         </figure>
       </div>
       <div class="side">
@@ -120,7 +105,7 @@ async function copy() {
         </ul>
         <p class="note">macOS disk image, preview. It offers to install the command line if it is missing.</p>
         <div class="actions">
-          <a class="btn primary" :href="withBase('/download')"><span aria-hidden="true" v-html="download" />Download for macOS</a>
+          <a class="btn primary" :href="withBase('/install#desktop-app')"><span aria-hidden="true" v-html="download" />Get the desktop app</a>
           <a class="btn" :href="withBase('/docs/desktop-app')">Desktop app guide</a>
         </div>
       </div>
@@ -130,7 +115,7 @@ async function copy() {
       <div class="term quick">
         <div class="bar"><i /><i /><i /></div>
 <pre><span class="c"># hover a line in Zed or VS Code</span>
-<b>as via Zed</b> · 2 min ago
+<b>you via Zed</b> · 2 min ago
 
 New feature
 
@@ -147,7 +132,7 @@ New feature
         <p class="note">Other editors work through <code>tracewise lsp</code>. Marketplace publishing is pending.</p>
         <div class="actions">
           <a class="btn primary" :href="withBase('/docs/editors')"><span aria-hidden="true" v-html="book" />Editors guide</a>
-          <a class="btn" :href="withBase('/download')">Get the extensions</a>
+          <a class="btn" :href="withBase('/install#editor-extensions')">Get the extensions</a>
         </div>
       </div>
     </div>
@@ -274,14 +259,43 @@ h2 {
 .term .c {
   color: #9aa0ad;
 }
+.panel.app {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 960px) {
+  .panel.app {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
 .shots {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
-@media (min-width: 560px) and (max-width: 959px) {
-  .shots {
-    grid-template-columns: 1fr 1fr;
-  }
+.shotbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.shotbar button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shotbar button.on {
+  border-color: var(--vp-c-brand-3);
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-brand-soft);
+}
+.shotbar button:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
 }
 .shot img {
   display: block;

@@ -4,7 +4,7 @@ title: Documentation
 
 # Documentation
 
-Everything about Tracewise, from the first install to every command. To install it, see [Download](../download).
+Everything about Tracewise, from the first install to every command. To install it, see [Install](../install).
 
 ## Guide
 

@@ -90,13 +90,15 @@ Also: a **hash-chained history** kept next to your project and not in your commi
 <a href="https://github.com/cmdworks/tracewise/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/cmdworks/tracewise?include_prereleases&style=for-the-badge&color=E06324" height="28px"/></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-1f2328?style=for-the-badge" height="28px"/></a>
 
+<!-- downloads:start -->
+
 | OS | Command line (binary) | Desktop app (UI, with the menu bar) |
 |---|---|---|
-<!-- downloads:start -->
 | **macOS, Apple silicon** | [tracewise-0.0.1-beta-macos-arm64.tar.gz](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-0.0.1-beta-macos-arm64.tar.gz) | [Tracewise 0.0.1-beta (arm64).dmg](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-desktop-0.0.1-beta-macos-arm64.dmg) · preview |
 | **macOS, Intel** | [tracewise-0.0.1-beta-macos-x86_64.tar.gz](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-0.0.1-beta-macos-x86_64.tar.gz) | [Tracewise 0.0.1-beta (x86_64).dmg](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-desktop-0.0.1-beta-macos-x86_64.dmg) · preview |
 | **Linux** | planned (build from source: `cargo build --release`) | planned |
 | **Windows** | planned | planned |
+
 <!-- downloads:end -->
 
 The desktop app needs the command line (it offers to install it on first start); its page is [UI.md](UI.md). All files are on the [releases page](https://github.com/cmdworks/tracewise/releases).

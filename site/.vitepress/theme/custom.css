@@ -71,8 +71,8 @@
     gap: 40px;
   }
   .VPHero .main {
-    flex: 0 0 400px;
-    max-width: 400px;
+    flex: 0 0 500px;
+    max-width: 500px;
   }
   .VPHero .image {
     flex: 1 1 0;

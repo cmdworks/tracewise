@@ -20,7 +20,7 @@ export default defineConfig({
     logo: "/logo.svg",
     siteTitle: "Tracewise",
     nav: [
-      { text: "Download", link: "/download" },
+      { text: "Install", link: "/install" },
       { text: "Guide", link: "/docs/getting-started", activeMatch: "/docs/(getting-started|how-it-works|desktop-app|editors)" },
       { text: "Reference", link: "/docs/commands", activeMatch: "/docs/(commands|configuration|sharing|json|internals)" },
       { text: "Changelog", link: "/docs/changelog" },

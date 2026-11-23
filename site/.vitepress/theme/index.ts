@@ -2,6 +2,7 @@ import { h } from "vue";
 import DefaultTheme from "vitepress/theme";
 import type { Theme } from "vitepress";
 import HomeShowcase from "./HomeShowcase.vue";
+import InstallLine from "./InstallLine.vue";
 import TerminalDemo from "./TerminalDemo.vue";
 import "./custom.css";
 
@@ -11,6 +12,10 @@ export default {
   Layout: () =>
     h(DefaultTheme.Layout, null, {
       "home-hero-image": () => h("div", { class: "hero-demo" }, [h(TerminalDemo)]),
+      "home-hero-actions-after": () => h(InstallLine),
       "home-hero-after": () => h(HomeShowcase),
     }),
+  enhanceApp({ app }) {
+    app.component("InstallLine", InstallLine);
+  },
 } satisfies Theme;

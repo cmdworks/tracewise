@@ -31,6 +31,7 @@ for (const [src, dst, kind] of pages) {
   writeFileSync(join(out, "docs", dst), fixLinks(readFileSync(join(root, src), "utf8")));
 }
 copyFileSync(join(root, "site/index.md"), join(out, "index.md"));
+copyFileSync(join(root, "site/install.md"), join(out, "install.md"));
 copyFileSync(join(root, "site/download.md"), join(out, "download.md"));
 copyFileSync(join(root, "site/docs-index.md"), join(out, "docs/index.md"));
 copyFileSync(join(root, "assets/logo.svg"), join(out, "public/logo.svg"));
