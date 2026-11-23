@@ -436,3 +436,36 @@
 .shot.video video {
   min-width: 860px;
 }
+
+/* the launch video in the hero, with its sound button */
+.hero-video {
+  position: relative;
+}
+.hv-sound {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #ffffff33;
+  border-radius: 999px;
+  background: #0d0f14cc;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hv-sound:hover {
+  border-color: var(--sl-color-accent);
+}
+.hv-sound:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+.hv-sound svg {
+  color: #e06324;
+}

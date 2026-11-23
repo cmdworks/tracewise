@@ -1,6 +1,7 @@
 ---
 import CopyCommand from "./landing/CopyCommand";
 import UseItYourWay from "./landing/UseItYourWay";
+import HeroVideo from "./landing/HeroVideo";
 import { MagnifyingGlass, ArrowCounterClockwise, AppWindow, Code, SlidersHorizontal } from "@phosphor-icons/react";
 import "../styles/landing.css";
 
@@ -41,9 +42,7 @@ const guides = [
     <div class="hero-install">
       <CopyCommand client:load note="macOS, Apple silicon and Intel. No sudo. It asks how much to watch, then sets everything up." />
     </div>
-    <figure class="shot hero-shot">
-      <img src={`${base}/screens/app-timeline.png`} width="1920" height="1080" alt="The Tracewise desktop app: a timeline of changes with who made each one and why" fetchpriority="high" />
-    </figure>
+    <HeroVideo client:load base={base} />
   </section>
 
   <section class="block" aria-labelledby="need">
