@@ -1,0 +1,41 @@
+---
+title: Desktop app
+description: "Install the Tracewise desktop app on macOS, with its menu-bar icon."
+---
+
+import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
+
+A live timeline, line-by-line blame, undo with a preview and a menu-bar icon that shows whether Tracewise is recording. It needs the command line (the app offers to install it on first start). More in the [desktop app guide](/tracewise/docs/desktop-app/).
+
+## Download
+
+<Tabs>
+  <TabItem label="Apple silicon">
+    [Download Tracewise 0.0.1-beta (arm64).dmg](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-desktop-0.0.1-beta-macos-arm64.dmg)
+  </TabItem>
+  <TabItem label="Intel">
+    [Download Tracewise 0.0.1-beta (x86_64).dmg](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-desktop-0.0.1-beta-macos-x86_64.dmg)
+  </TabItem>
+</Tabs>
+
+## Install
+
+<Steps>
+1. Open the disk image and drag **Tracewise** to **Applications**.
+2. Run this once in a terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Tracewise.app
+   ```
+
+3. Open Tracewise. On first start it offers to install the command line if it is missing.
+
+</Steps>
+
+<Aside type="note" title="Why step 2 is needed">
+macOS marks everything you download with a quarantine flag. Release builds are not signed with an Apple Developer ID or notarized yet, so with the flag still on, macOS says the app is "damaged" or from an unidentified developer and will not open it. The command removes only that flag, from this one app, and changes nothing else. Right-clicking the app and choosing **Open** works too.
+</Aside>
+
+## Check it works
+
+The menu-bar icon appears, and **Timeline** lists the changes of the project you choose. If it stays empty, run `tracewise init` in the project first.

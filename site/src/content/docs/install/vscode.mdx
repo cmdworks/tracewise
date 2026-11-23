@@ -1,0 +1,45 @@
+---
+title: VS Code
+description: "Install the Tracewise extension in VS Code, Cursor, Windsurf or Antigravity from a .vsix file."
+---
+
+import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
+
+Blame at the end of each line, a hover with the reason, a status bar item, and your saves recorded as yours. It works in VS Code and in editors built on it (Cursor, Windsurf, Antigravity). It calls the command line, so [install that first](/tracewise/install/cli/). Marketplace publishing is pending, so install the file from the release.
+
+## Install
+
+<Steps>
+1. Download [tracewise-vscode-0.0.1-beta.vsix](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-vscode-0.0.1-beta.vsix).
+2. Install it, either way:
+
+   <Tabs>
+     <TabItem label="In the editor">
+       Open the Extensions view, choose the **⋯** menu at its top, then **Install from VSIX…** and pick the file.
+     </TabItem>
+     <TabItem label="From a terminal">
+       ```bash
+       code --install-extension tracewise-vscode-0.0.1-beta.vsix
+       ```
+
+       Use `cursor`, `windsurf` or `antigravity` instead of `code` for those editors.
+     </TabItem>
+   </Tabs>
+
+3. Open a project that has run `tracewise init`.
+
+</Steps>
+
+## Check it works
+
+Blame shows at the end of each line and a status bar item shows Tracewise is on. Save a file: your save is recorded as yours, with "via VS Code".
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `tracewise.path` | the program, if it is not on your `PATH` |
+| `tracewise.recordSaves` | record your saves |
+| `tracewise.blame.enabled` | show blame at the end of lines |
+
+<Aside type="tip">If blame does not appear, run `tracewise doctor` in the project and check that `tracewise.path` points at the program.</Aside>

@@ -1,0 +1,50 @@
+---
+title: Zed
+description: "Install the Tracewise extension in Zed from GitHub, or build the WebAssembly file yourself."
+---
+
+import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
+
+Hover a line to see who changed it and why, and get a popup with one-click reasons after a save. It calls the command line, so [install that first](/tracewise/install/cli/). The extension is not in Zed's extension list yet, so install it as a dev extension. Zed compiles it to WebAssembly itself, which needs Rust from [rustup](https://rustup.rs).
+
+## Install
+
+<Tabs>
+  <TabItem label="From GitHub">
+    <Steps>
+    1. Get the source:
+
+       ```bash
+       git clone https://github.com/cmdworks/tracewise
+       ```
+
+    2. In Zed, open the command palette, run **zed: install dev extension**, and choose the `editors/zed` folder of the clone.
+
+    </Steps>
+  </TabItem>
+  <TabItem label="Build the WebAssembly">
+    ```bash
+    cd tracewise/editors/zed
+    rustup target add wasm32-wasip2
+    cargo build --release --target wasm32-wasip2
+    ```
+
+    The result is `target/wasm32-wasip2/release/tracewise_zed.wasm`. This is the same build the project's checks run. Then install the `editors/zed` folder as a dev extension, as in the other tab.
+  </TabItem>
+</Tabs>
+
+## Set it up
+
+```bash
+tracewise editors zed
+```
+
+It shows the task, key binding and settings for asking why after a save, and can write them for you.
+
+## Check it works
+
+Hover any line in Zed: you see who changed it, when, and why. Save a file: your save is recorded as yours, with "via Zed".
+
+<Aside type="note" title="What Zed lets an extension do">
+Zed extensions cannot draw in the gutter or add a status bar item, so Tracewise shows its history in hovers and asks why with a popup. See the [editors guide](/tracewise/docs/editors/) for the options.
+</Aside>

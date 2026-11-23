@@ -6,10 +6,11 @@ ui/.svelte-kit/
 ui/src-tauri/target/
 ui/src-tauri/gen/
 
-# the documentation site is built from docs/ plus a few root files (see site/sync.mjs)
-site/src/
+# the documentation site is built from docs/ plus a few root files and the changelog (see site/scripts/sync.mjs)
 site/dist/
-site/.vitepress/cache/
+site/.astro/
+site/src/content/docs/docs/
+site/src/data/changelog.json
 
 # demo video source (rendered output is in assets/)
 /brag-output/

@@ -1,0 +1,23 @@
+name: Changelog reminder
+
+# A pull request that changes the program, the apps or the extensions should say what changed in CHANGELOG.md.
+# This only warns; it never fails the pull request.
+on:
+  pull_request:
+    paths: ["crates/**", "ui/**", "editors/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Is CHANGELOG.md in the change?
+        run: |
+          if ! git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qx CHANGELOG.md; then
+            echo "::warning file=CHANGELOG.md::This change touches the program, the apps or the extensions but not CHANGELOG.md. Add a line under [Unreleased] if users would notice it."
+          fi

@@ -1,0 +1,55 @@
+/* Brand: the orange of the logo. Text on it keeps 4.5:1; light mode uses the deeper shade. */
+:root {
+  --sl-color-accent-low: #3a1d0f;
+  --sl-color-accent: #e06324;
+  --sl-color-accent-high: #f4a070;
+  --sl-color-white: #ffffff;
+  --sl-font-system-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --tw-bg-soft: var(--sl-color-gray-6);
+  --tw-border: var(--sl-color-gray-5);
+  --tw-text-2: var(--sl-color-gray-2);
+  --tw-text-3: var(--sl-color-gray-3);
+  --tw-term: #14161b;
+  --tw-term-border: #2a2e38;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #fbe3d4;
+  --sl-color-accent: #b8480f;
+  --sl-color-accent-high: #7a2f09;
+  --tw-bg-soft: var(--sl-color-gray-7);
+  --tw-border: var(--sl-color-gray-5);
+  --tw-text-2: var(--sl-color-gray-2);
+  --tw-text-3: var(--sl-color-gray-3);
+}
+.header-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.header-links a {
+  padding: 8px 10px;
+  color: var(--sl-color-gray-2);
+  font-size: var(--sl-text-sm);
+  text-decoration: none;
+  border-radius: 6px;
+}
+.header-links a:hover {
+  color: var(--sl-color-white);
+}
+@media (max-width: 50rem) {
+  .header-links .hide-small {
+    display: none;
+  }
+}
+
+/* the home page is one component: no title strip above it, and its panel is not boxed in the prose width */
+main:has(.landing) > .content-panel:first-child {
+  display: none;
+}
+main:has(.landing) > .content-panel {
+  padding: 0;
+  border: 0;
+}
+main:has(.landing) .sl-container {
+  max-width: none;
+}

@@ -3,9 +3,9 @@ name: Docs site
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "site/**", "UI.md", "CHANGELOG.md", "CONTRIBUTING.md", "assets/**", ".github/workflows/pages.yml"]
+    paths: ["docs/**", "site/**", "UI.md", "CHANGELOG.md", "CONTRIBUTING.md", "assets/**", "scripts/changelog-json.mjs", ".github/workflows/pages.yml"]
   pull_request:
-    paths: ["docs/**", "site/**", "UI.md", "CHANGELOG.md", "CONTRIBUTING.md", "assets/**", ".github/workflows/pages.yml"]
+    paths: ["docs/**", "site/**", "UI.md", "CHANGELOG.md", "CONTRIBUTING.md", "assets/**", "scripts/changelog-json.mjs", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
           version: 12.11.2
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: site/pnpm-lock.yaml
       - name: Install dependencies

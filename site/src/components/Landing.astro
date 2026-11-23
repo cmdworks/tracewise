@@ -1,0 +1,121 @@
+---
+import CopyCommand from "./landing/CopyCommand";
+import UseItYourWay from "./landing/UseItYourWay";
+import { MagnifyingGlass, ArrowCounterClockwise, AppWindow, Code, SlidersHorizontal } from "@phosphor-icons/react";
+import "../styles/landing.css";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// Every statement here is taken from the docs; nothing is a measured number or a customer claim.
+const things = [
+  { Icon: MagnifyingGlass, title: "Blame and why", text: "Who wrote each line, and the reason they gave.", link: "/docs/commands/" },
+  { Icon: ArrowCounterClockwise, title: "Undo", text: "Take back one change, or everything an agent did.", link: "/docs/how-it-works/" },
+  { Icon: AppWindow, title: "Desktop app", text: "A live timeline and a menu-bar icon.", link: "/install/desktop/" },
+  { Icon: Code, title: "Editors", text: "Blame on every line in VS Code and Zed.", link: "/install/vscode/" },
+  { Icon: SlidersHorizontal, title: "Capture presets", text: "Choose how much it watches.", link: "/docs/configuration/" },
+];
+const presets = [
+  { name: "agents", text: "Only what your coding agents do, through their hooks.", cmd: "tracewise capture use agents" },
+  { name: "balanced", text: "Agents, plus the commands you run in your terminal.", cmd: "tracewise capture use balanced" },
+  { name: "full", text: "Everything that changes a file in the project.", cmd: "tracewise capture use full" },
+];
+const guides = [
+  { title: "Getting started", text: "Install it, run setup, record your first change.", link: "/docs/getting-started/" },
+  { title: "How it works", text: "What is recorded, where it is kept, and how undo stays safe.", link: "/docs/how-it-works/" },
+  { title: "Commands", text: "Every command, with its flags and an example.", link: "/docs/commands/" },
+  { title: "Configuration", text: "Presets, ignored files, and when to ask why.", link: "/docs/configuration/" },
+  { title: "Sharing", text: "Opt-in sync between machines, signed and optionally encrypted.", link: "/docs/sharing/" },
+  { title: "Changelog", text: "What changed in each release.", link: "/changelog/" },
+];
+---
+
+<div class="landing not-content">
+  <section class="hero">
+    <p class="name">Tracewise</p>
+    <h1>A flight recorder<br />for your code</h1>
+    <p class="sub">Who changed every line, when, and why: you, a coding agent, a script or git. Recorded, explained, reversible.</p>
+    <div class="cta">
+      <a class="btn primary" href={`${base}/install/`}>Install</a>
+      <a class="btn" href={`${base}/docs/getting-started/`}>Get started</a>
+    </div>
+    <div class="hero-install">
+      <CopyCommand client:load note="macOS, Apple silicon and Intel. No sudo. It asks how much to watch, then sets everything up." />
+    </div>
+    <figure class="shot hero-shot">
+      <img src={`${base}/screens/app-timeline.png`} width="1920" height="1080" alt="The Tracewise desktop app: a timeline of changes with who made each one and why" fetchpriority="high" />
+    </figure>
+  </section>
+
+  <section class="block" aria-labelledby="need">
+    <h2 id="need">Everything you need</h2>
+    <p class="lead">One history, read from the terminal, a window or your editor.</p>
+    <ul class="five">
+      {things.map(({ Icon, title, text, link }) => (
+        <li>
+          <a href={`${base}${link}`}>
+            <Icon size={28} weight="duotone" color="#e06324" aria-hidden="true" />
+            <b>{title}</b>
+            <span>{text}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="block use" aria-labelledby="use">
+    <h2 id="use">Use it your way</h2>
+    <p class="lead">The same record, from the terminal, in a window or in your editor. All of them read the history Tracewise keeps for your project.</p>
+    <UseItYourWay client:visible base={base} />
+  </section>
+
+  <section class="block" aria-labelledby="presets">
+    <h2 id="presets">You choose how much it watches</h2>
+    <p class="lead">Three presets, switched with one command. Your own go in <code>~/.tracewise/presets.toml</code>.</p>
+    <ul class="three">
+      {presets.map((p) => (
+        <li>
+          <h3>{p.name}</h3>
+          <p>{p.text}</p>
+          <code>{p.cmd}</code>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="band">
+    <div class="band-text">
+      <h2>The history stays next to your project, not in your commits</h2>
+      <p>A hash-chained record that <code>tracewise doctor --verify</code> can check, so you can tell if it was altered. It works in folders that are not git repositories, and agents can take locks so two of them never edit the same file at once.</p>
+    </div>
+    <ul class="works">
+      <li><b>Agents</b> Claude Code, Codex, Cursor, Gemini, Antigravity</li>
+      <li><b>Editors</b> VS Code, Zed, and any editor through <code>tracewise lsp</code></li>
+      <li><b>Also</b> shell and git wrappers for scripts and commands</li>
+    </ul>
+  </section>
+
+  <section class="block" aria-labelledby="guides">
+    <h2 id="guides">Guides and reference</h2>
+    <p class="lead">Everything from the first install to every command.</p>
+    <ul class="six">
+      {guides.map((g) => (
+        <li>
+          <a href={`${base}${g.link}`}>
+            <b>{g.title}</b>
+            <span>{g.text}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="join">
+    <h2>Open source, GPL v3 or later</h2>
+    <p>Tracewise is built in the open. Read the code, report a problem, or send a change.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/cmdworks/tracewise">View on GitHub</a>
+      <a class="btn" href="https://github.com/cmdworks/tracewise/issues">Report an issue</a>
+      <a class="btn" href={`${base}/docs/contributing/`}>Contributing</a>
+    </div>
+  </section>
+</div>

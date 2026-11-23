@@ -1,0 +1,42 @@
+name: Prepare a release
+
+# Moves "Unreleased" in the changelog under the new version, sets the version everywhere, and opens a pull request.
+# Merge it, then tag the merge commit (v<version>) to start the Release workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New version, for example 0.0.2-beta"
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare
+        run: node scripts/release-prep.mjs "${{ inputs.version }}"
+      - name: Refresh the lock files
+        run: |
+          cargo update --workspace
+          (cd ui/src-tauri && cargo update --workspace)
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          branch="release/v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -am "release: $VERSION"
+          git push origin "$branch"
+          gh pr create --title "release: $VERSION" --body "Moves the changelog and sets the version. After merging, tag the merge commit \`v$VERSION\` to start the Release workflow." --base main --head "$branch"

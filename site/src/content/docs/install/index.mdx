@@ -1,0 +1,34 @@
+---
+title: Install
+description: "Install Tracewise: one command, the desktop app, or an editor extension."
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import CopyCommand from "../../../components/landing/CopyCommand";
+
+Tracewise is a command line with an optional desktop app and editor extensions. macOS works now; Linux and Windows are planned. Start with the one command unless you have a reason not to.
+
+## One command (recommended)
+
+Downloads the newest release, checks it, then runs `tracewise setup`. Setup asks how much to watch (agents, balanced or full) and sets everything up. No `sudo`.
+
+<CopyCommand client:load note="Pre-releases are included while Tracewise is in beta." />
+
+Then, in a project:
+
+```bash
+tracewise init
+tracewise blame src/main.rs
+```
+
+See [getting started](/tracewise/docs/getting-started/) for what to do next.
+
+## Or pick a part
+
+<CardGrid>
+  <LinkCard title="Command line" description="Archive, build from source, update, remove." href="/tracewise/install/cli/" />
+  <LinkCard title="Desktop app" description="Timeline, line-by-line blame, undo, a menu-bar icon." href="/tracewise/install/desktop/" />
+  <LinkCard title="VS Code" description="Blame on every line. Also Cursor, Windsurf, Antigravity." href="/tracewise/install/vscode/" />
+  <LinkCard title="Zed" description="Hover for who and why, and a popup that asks after a save." href="/tracewise/install/zed/" />
+  <LinkCard title="Other editors" description="Anything that can run a language server." href="/tracewise/install/other-editors/" />
+</CardGrid>

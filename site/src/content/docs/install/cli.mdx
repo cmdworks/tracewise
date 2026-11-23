@@ -1,0 +1,74 @@
+---
+title: Command line
+description: "Install the Tracewise command line on macOS: one command, an archive, or from source."
+---
+
+import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
+import CopyCommand from "../../../components/landing/CopyCommand";
+
+## One command (recommended)
+
+<CopyCommand client:load note="macOS, Apple silicon and Intel. No sudo." />
+
+It downloads the newest release (pre-releases included while in beta), checks it, then runs `tracewise setup`.
+
+## Download the archive
+
+<Tabs>
+  <TabItem label="Apple silicon">
+    [tracewise-0.0.1-beta-macos-arm64.tar.gz](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-0.0.1-beta-macos-arm64.tar.gz)
+  </TabItem>
+  <TabItem label="Intel">
+    [tracewise-0.0.1-beta-macos-x86_64.tar.gz](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-0.0.1-beta-macos-x86_64.tar.gz)
+  </TabItem>
+</Tabs>
+
+<Steps>
+1. Unpack it and go into the folder (use `x86_64` instead of `arm64` on an Intel Mac):
+
+   ```bash
+   tar -xzf tracewise-*-macos-arm64.tar.gz
+   cd tracewise-*-macos-arm64
+   ```
+
+2. Clear macOS's download flag from the files, then run setup:
+
+   ```bash
+   xattr -dr com.apple.quarantine .
+   ./tracewise setup
+   ```
+
+</Steps>
+
+<Aside type="note" title="Why the xattr line is needed">
+macOS marks everything you download with a quarantine flag. Release builds are not signed with an Apple Developer ID or notarized yet, so with the flag still on, macOS says the program is "damaged" or from an unidentified developer and will not run it. The command removes only that flag, from these files, and changes nothing else.
+</Aside>
+
+## From source
+
+For developers. You need a recent Rust toolchain from [rustup](https://rustup.rs).
+
+```bash
+git clone https://github.com/cmdworks/tracewise && cd tracewise
+cargo build --release
+./target/release/tracewise setup
+```
+
+## Update and remove
+
+Run the one command again to update. `tracewise uninstall` removes what setup installed; the histories of your projects stay.
+
+## All downloads
+
+{/* downloads:start */}
+
+| OS | Command line (binary) | Desktop app (UI, with the menu bar) |
+|---|---|---|
+| **macOS, Apple silicon** | [tracewise-0.0.1-beta-macos-arm64.tar.gz](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-0.0.1-beta-macos-arm64.tar.gz) | [Tracewise 0.0.1-beta (arm64).dmg](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-desktop-0.0.1-beta-macos-arm64.dmg) (preview) |
+| **macOS, Intel** | [tracewise-0.0.1-beta-macos-x86_64.tar.gz](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-0.0.1-beta-macos-x86_64.tar.gz) | [Tracewise 0.0.1-beta (x86_64).dmg](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-desktop-0.0.1-beta-macos-x86_64.dmg) (preview) |
+| **Linux** | planned (build from source: `cargo build --release`) | planned |
+| **Windows** | planned | planned |
+
+{/* downloads:end */}
+
+Everything is on the [releases page](https://github.com/cmdworks/tracewise/releases). Each file has a `.sha256` next to it.

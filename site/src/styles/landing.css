@@ -1,0 +1,438 @@
+/* Home page. Colors come from Starlight's tokens (custom.css), so light and dark both work. */
+.landing {
+  --gap: 96px;
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 24px;
+  color: var(--sl-color-gray-2);
+}
+.landing h1,
+.landing h2,
+.landing h3 {
+  margin: 0;
+  color: var(--sl-color-white);
+  border: 0;
+  padding: 0;
+}
+.landing p {
+  margin: 0;
+}
+.landing a {
+  text-decoration: none;
+}
+.landing code {
+  font-size: 0.9em;
+}
+.landing .name {
+  margin: 0 0 4px;
+  font-size: clamp(36px, 6vw, 60px);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  background: linear-gradient(120deg, #e06324 30%, #f0a070);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.landing h1 {
+  font-size: clamp(36px, 6vw, 60px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.landing h2 {
+  font-size: clamp(24px, 3.4vw, 32px);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  font-weight: 650;
+}
+.hero {
+  padding: 56px 0 var(--gap);
+  text-align: center;
+}
+.hero .sub {
+  max-width: 56ch;
+  margin: 20px auto 0;
+  font-size: 18px;
+  line-height: 1.6;
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 28px;
+}
+.hero-install {
+  max-width: 820px;
+  margin: 20px auto 0;
+  text-align: left;
+}
+.hero-shot {
+  max-width: 1040px;
+  margin: 56px auto 0;
+}
+.block {
+  padding-bottom: var(--gap);
+}
+.lead {
+  margin-top: 8px;
+  max-width: 62ch;
+  line-height: 1.6;
+}
+
+/* cards */
+.five,
+.three,
+.six {
+  list-style: none;
+  margin: 32px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.five {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.three {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.six {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.landing li {
+  margin: 0;
+}
+.five a,
+.six a {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 20px;
+  border: 1px solid var(--tw-border);
+  border-radius: 12px;
+  background: var(--tw-bg-soft);
+  color: var(--tw-text-2);
+  line-height: 1.5;
+  transition: border-color 0.15s;
+}
+.five a:hover,
+.six a:hover {
+  border-color: var(--sl-color-accent);
+}
+.five b,
+.six b {
+  color: var(--sl-color-white);
+  font-size: 16px;
+}
+.three li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--tw-border);
+  border-radius: 12px;
+}
+.three h3 {
+  font-size: 18px;
+  font-family: var(--sl-font-system-mono);
+}
+.three p {
+  flex: 1;
+  line-height: 1.55;
+}
+.three code {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sl-color-bg-nav);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* band */
+.band {
+  display: grid;
+  gap: 32px;
+  padding: 40px 28px;
+  margin-bottom: var(--gap);
+  border-radius: 16px;
+  background: var(--tw-bg-soft);
+}
+.band-text p {
+  margin-top: 12px;
+  line-height: 1.65;
+  max-width: 60ch;
+}
+.works {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  align-content: center;
+}
+.works li {
+  display: grid;
+  gap: 2px;
+  line-height: 1.5;
+}
+.works b {
+  color: var(--sl-color-white);
+}
+@media (min-width: 900px) {
+  .band {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    padding: 48px;
+    gap: 56px;
+  }
+}
+.join {
+  padding: 0 0 var(--gap);
+  text-align: center;
+}
+.join p {
+  margin: 12px auto 0;
+  max-width: 52ch;
+}
+
+/* buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--tw-border);
+  border-radius: 10px;
+  color: var(--sl-color-white);
+  font-weight: 600;
+  transition: border-color 0.15s, background 0.15s;
+}
+.btn:hover {
+  border-color: var(--sl-color-accent);
+}
+.btn.primary {
+  background: #e06324;
+  border-color: #e06324;
+  color: #1a0d05;
+}
+.btn.primary:hover {
+  background: #cf5712;
+}
+.btn:focus-visible,
+.five a:focus-visible,
+.six a:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+
+/* screenshots and video */
+.shot {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--tw-term-border);
+  border-radius: 12px;
+  background: var(--tw-term);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.shot img,
+.shot video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* the copyable install line */
+.copycmd-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  background: var(--tw-term);
+  border: 1px solid var(--tw-term-border);
+  border-radius: 12px;
+}
+.copycmd-p {
+  color: #e06324;
+  user-select: none;
+  font-family: var(--sl-font-system-mono);
+}
+.copycmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: none;
+  color: #e6e8ee;
+}
+.copycmd button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #e06324;
+  cursor: pointer;
+}
+.copycmd button:hover {
+  background: #ffffff14;
+}
+.copycmd button:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+.copycmd-note {
+  margin: 8px 2px 0;
+  font-size: 13px;
+  text-align: center;
+  color: var(--tw-text-3);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* tabs (Radix) */
+.tablist {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin: 28px 0 20px;
+  background: var(--tw-bg-soft);
+  border: 1px solid var(--tw-border);
+  border-radius: 12px;
+}
+.sub .tablist {
+  margin: 0 0 14px;
+  padding: 3px;
+  border-radius: 10px;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tw-text-2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.sub .tab {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.tab:hover {
+  color: var(--sl-color-white);
+}
+.tab[data-state="active"] {
+  background: var(--sl-color-bg);
+  color: var(--sl-color-white);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.tab svg {
+  color: #e06324;
+}
+.tab:focus-visible,
+.tabpanel:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+.pane {
+  display: grid;
+  gap: 28px;
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+@media (min-width: 960px) {
+  .pane {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+/* the terminal recording is wide: it gets the full width and the text goes under it */
+.pane.stack {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 960px) {
+  .pane.stack .side {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+  .pane.stack .side .points {
+    margin: 0;
+  }
+  .pane.stack .side .actions {
+    align-self: center;
+  }
+}
+.points {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.points li {
+  padding-left: 14px;
+  border-left: 2px solid var(--sl-color-accent);
+  line-height: 1.55;
+}
+.points b {
+  color: var(--sl-color-white);
+}
+.note {
+  margin: 10px 0 16px;
+  font-size: 13px;
+  color: var(--tw-text-3);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 480px) {
+  .tablist {
+    display: flex;
+    width: 100%;
+  }
+  .tab {
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab,
+  .btn,
+  .five a,
+  .six a {
+    transition: none;
+  }
+}
+
+/* the terminal recording is 1500px wide: on a phone it scrolls sideways inside its frame instead of shrinking to unreadable text */
+.shot.video {
+  overflow-x: auto;
+}
+.shot.video video {
+  min-width: 860px;
+}
