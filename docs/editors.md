@@ -4,14 +4,16 @@ Tracewise works from the command line and the desktop app; these add its history
 
 ## VS Code (and Cursor, Windsurf, VSCodium, Antigravity)
 
-The Tracewise extension shows, at the end of each line Tracewise has seen change, **who** changed it, **when** and **why**; hover for the full reason. It also:
+The Tracewise extension marks each line Tracewise has seen change with a coloured bar (agents orange, people blue, anything else yellow) and shows **who** changed it, **when** and **why** at the end of the line. Hover a marked line for the full card, with links to **Show change** (its diff), **Add a reason** and **Undo**. It also:
+
+- adds a **Tracewise** view to the activity bar, like the desktop app: **Timeline** (every change, newest first, with who and why), **Needs a reason**, and **Status** (project, capture mode, watcher, locks). Each row can show its diff, take a reason, open its file or be undone;
 
 - tells Tracewise when you save a file, so your own edits are recorded as yours even without a background watcher (`tracewise record`);
-- after a save that changed something, shows a few buttons in the status bar to say why (**Same as last**, **Bug fix**, **Refactor**, **New feature**, **Type my own…**). They are not a popup you must answer: they go away by themselves after 3 seconds, nothing is blocked, and a new save replaces them. No answer means no reason (small changes get an automatic one);
+- after a save that changed something, shows a few buttons in the status bar to say why (**Same as last**, **Bug fix**, **Refactor**, **New feature**, **Type my own…**). They are not a popup you must answer: nothing is blocked, and they stay until you pick one, click the **×**, or close the file (a new save replaces them; set `tracewise.askWhySeconds` for them to go away by themselves). No answer means no reason: the change waits in the sidebar's **Needs a reason** list, and small changes get an automatic one;
 - shows in the status bar how many changes still have no reason, and lists them;
 - undoes the change behind a line, after a confirmation. Only the lines that change wrote are taken back.
 
-It works from any folder inside a project, not only the one you opened. Settings: `tracewise.path` (the program, if it is not on your `PATH`), `tracewise.recordSaves`, `tracewise.blame.enabled`, `tracewise.askWhySave` (the reason buttons after a save, on by default) and `tracewise.askWhySeconds` (how long they stay, default 3). Source: `editors/vscode` in the repository. Until it is published to the Marketplace, build the `.vsix` (`pnpm package` there, or download it from the extension's CI run) and install it with `code --install-extension`. In a folder you have not trusted the extension does nothing: it runs a program, and through it git.
+It works from any folder inside a project, not only the one you opened. Settings: `tracewise.path` (the program, if it is not on your `PATH`), `tracewise.recordSaves`, `tracewise.blame.enabled`, `tracewise.askWhySave` (the reason buttons after a save, on by default) and `tracewise.askWhySeconds` (how long they stay; 0, the default, keeps them until answered, dismissed or the file is closed). Source: `editors/vscode` in the repository. Until it is published to the Marketplace, build the `.vsix` (`pnpm package` there, or download it from the extension's CI run) and install it with `code --install-extension`. In a folder you have not trusted the extension does nothing: it runs a program, and through it git.
 
 ## Zed
 

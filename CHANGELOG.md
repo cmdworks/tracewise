@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
-- **vscode:** after a save that changed something, reason buttons appear in the status bar (Same as last, Bug fix, Refactor, New feature, Type my own…); they go away by themselves after `tracewise.askWhySeconds` (default 3) and never block the editor. Replaces the input box of `tracewise.askWhySave`, which is now on by default.
+- **vscode:** the lines Tracewise has seen change are marked with a coloured bar (agents, people, others), and hovering one shows who, when and why with links to show the change, add a reason or undo it. After a save, reason buttons (Same as last, Bug fix, Refactor, New feature, Type my own…) appear in the status bar and stay until you answer, click ×, or close the file (`tracewise.askWhySeconds` makes them go away by themselves); they never block the editor. A **Tracewise** view in the activity bar has the desktop app's Timeline, Needs a reason and Status.
 
 ## [0.0.1-beta] - 2026-11-23
 

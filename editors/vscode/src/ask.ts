@@ -25,12 +25,15 @@ export function choicesFor(last?: string): Choice[] {
 }
 
 /**
- * A short, non-blocking question after a save. The buttons stay for `seconds`, then go away by themselves: no answer means no
- * reason (Tracewise gives small changes an automatic one). A new save replaces the question that is showing. Nothing waits for it.
+ * A non-blocking question after a save. With `seconds` above zero the buttons go away by themselves after that long; at zero they
+ * stay until they are answered, dismissed, or the file is closed. No answer means no reason (Tracewise gives small changes an
+ * automatic one, and the change stays in the "needs a reason" list). A new save replaces the question that is showing. Nothing
+ * waits for it.
  */
 export class WhyPrompt {
   private timer: unknown;
   private last: string | undefined;
+  private key: string | undefined;
   private readonly ui: PromptUi;
   private readonly seconds: () => number;
   private readonly timers: Timers;
@@ -41,11 +44,13 @@ export class WhyPrompt {
     this.timers = timers;
   }
 
-  /** Shows the buttons for `title`; `apply` stores a reason, `typeOwn` asks for one in a box the person opened on purpose. */
-  ask(title: string, apply: (reason: string) => Promise<void> | void, typeOwn: () => Promise<string | undefined>): void {
+  /** Shows the buttons for `title` (`key` names the file); `apply` stores a reason, `typeOwn` asks in a box the person opened on purpose. */
+  ask(key: string, title: string, apply: (reason: string) => Promise<void> | void, typeOwn: () => Promise<string | undefined>): void {
     this.cancel();
+    this.key = key;
     this.ui.show(title, choicesFor(this.last), (choice) => {
       this.cancel();
+      this.key = undefined;
       this.ui.hide();
       void (async () => {
         const reason = choice.custom ? (await typeOwn())?.trim() : choice.reason;
@@ -54,15 +59,25 @@ export class WhyPrompt {
         await apply(reason);
       })();
     });
-    this.timer = this.timers.set(() => {
-      this.timer = undefined;
-      this.ui.hide();
-    }, Math.max(1, this.seconds()) * 1000);
+    const seconds = this.seconds();
+    if (seconds > 0) {
+      this.timer = this.timers.set(() => {
+        this.timer = undefined;
+        this.key = undefined;
+        this.ui.hide();
+      }, Math.max(1, seconds) * 1000);
+    }
+  }
+
+  /** The file was closed: its question goes away; another file's stays. */
+  dismissFor(key: string): void {
+    if (this.key === key) this.dismiss();
   }
 
   /** Takes the buttons away now, for example when the window closes. */
   dismiss(): void {
     this.cancel();
+    this.key = undefined;
     this.ui.hide();
   }
 

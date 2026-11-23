@@ -41,7 +41,7 @@ test("unanswered, the buttons go away by themselves after the set time, and noth
   const { timers, advance } = fakeTimers();
   const { ui, log } = fakeUi();
   const stored: string[] = [];
-  new WhyPrompt(ui, () => 3, timers).ask("parser.rs", (r) => void stored.push(r), async () => undefined);
+  new WhyPrompt(ui, () => 3, timers).ask("k", "parser.rs", (r) => void stored.push(r), async () => undefined);
   advance(2999);
   assert.deepEqual(log, ["show parser.rs"]);
   advance(1);
@@ -54,7 +54,7 @@ test("a click stores that reason, takes the buttons away and stops the timer", a
   const { timers, advance, count } = fakeTimers();
   const { ui, log, choose } = fakeUi();
   const stored: string[] = [];
-  new WhyPrompt(ui, () => 3, timers).ask("a.ts", (r) => void stored.push(r), async () => undefined);
+  new WhyPrompt(ui, () => 3, timers).ask("a.ts", "a.ts", (r) => void stored.push(r), async () => undefined);
   choose("Refactor");
   await flush();
   assert.deepEqual(stored, ["Refactor"]);
@@ -69,14 +69,14 @@ test("a new save replaces the question and restarts the time; the last answer is
   const { ui, log, choose, labels } = fakeUi();
   const prompt = new WhyPrompt(ui, () => 3, timers);
   const stored: string[] = [];
-  prompt.ask("a.ts", (r) => void stored.push(r), async () => undefined);
+  prompt.ask("a.ts", "a.ts", (r) => void stored.push(r), async () => undefined);
   advance(2000);
-  prompt.ask("b.ts", (r) => void stored.push(r), async () => undefined);
+  prompt.ask("b.ts", "b.ts", (r) => void stored.push(r), async () => undefined);
   advance(2000);
   assert.deepEqual(log, ["show a.ts", "show b.ts"], "the first timer did not hide the second question");
   choose("Bug fix");
   await flush();
-  prompt.ask("c.ts", (r) => void stored.push(r), async () => undefined);
+  prompt.ask("c.ts", "c.ts", (r) => void stored.push(r), async () => undefined);
   assert.equal(labels()[0], "Same as last: Bug fix");
 });
 
@@ -87,19 +87,40 @@ test("'Type my own' asks in a box; an empty or cancelled answer stores nothing",
   const answers = ["  fix the lexer  ", undefined, "   "];
   const prompt = new WhyPrompt(ui, () => 3, timers);
   for (let i = 0; i < 3; i++) {
-    prompt.ask("a.ts", (r) => void stored.push(r), async () => answers[i]);
+    prompt.ask("a.ts", "a.ts", (r) => void stored.push(r), async () => answers[i]);
     choose("Type my own");
     await flush();
   }
   assert.deepEqual(stored, ["fix the lexer"]);
 });
 
-test("the time is at least a second, whatever the setting", () => {
+test("a time shorter than a second is a second", () => {
   const { timers, advance } = fakeTimers();
   const { ui, log } = fakeUi();
-  new WhyPrompt(ui, () => 0, timers).ask("a.ts", () => {}, async () => undefined);
+  new WhyPrompt(ui, () => 0.2, timers).ask("a.ts", "a.ts", () => {}, async () => undefined);
   advance(999);
   assert.deepEqual(log, ["show a.ts"]);
   advance(1);
   assert.deepEqual(log, ["show a.ts", "hide"]);
+});
+
+test("at zero seconds the buttons stay until answered, dismissed, or the file is closed", async () => {
+  const { timers, advance, count } = fakeTimers();
+  const { ui, log, choose } = fakeUi();
+  const prompt = new WhyPrompt(ui, () => 0, timers);
+  prompt.ask("a.ts", "a.ts", () => {}, async () => undefined);
+  advance(3_600_000);
+  assert.deepEqual(log, ["show a.ts"], "no timer hides them");
+  assert.equal(count(), 0);
+  prompt.dismissFor("b.ts");
+  assert.deepEqual(log, ["show a.ts"], "another file closing leaves the question");
+  prompt.dismissFor("a.ts");
+  assert.deepEqual(log, ["show a.ts", "hide"], "closing its own file takes it away");
+  prompt.ask("a.ts", "a.ts", () => {}, async () => undefined);
+  prompt.dismiss();
+  assert.equal(log.at(-1), "hide");
+  prompt.ask("a.ts", "a.ts", () => {}, async () => undefined);
+  choose("Bug fix");
+  await flush();
+  assert.equal(log.at(-1), "hide");
 });

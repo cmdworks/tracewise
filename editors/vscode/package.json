@@ -54,14 +54,14 @@
         "tracewise.askWhySave": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "After a save that changed something, show a few buttons in the status bar to say why (Bug fix, Refactor, New feature, your own words). They go away by themselves if you ignore them; nothing is blocked."
+          "markdownDescription": "After a save that changed something, show a few buttons in the status bar to say why (Bug fix, Refactor, New feature, your own words). Nothing is blocked: ignore them, click the ×, or close the file. Changes without a reason are listed in the Tracewise sidebar."
         },
         "tracewise.askWhySeconds": {
           "type": "number",
-          "default": 3,
-          "minimum": 1,
-          "maximum": 30,
-          "markdownDescription": "How many seconds the reason buttons stay before they go away."
+          "default": 0,
+          "minimum": 0,
+          "maximum": 300,
+          "markdownDescription": "How many seconds the reason buttons stay. `0` keeps them until you pick one, click the × or close the file; they never block anything."
         },
         "tracewise.blame.enabled": {
           "type": "boolean",
@@ -86,8 +86,137 @@
       {
         "command": "tracewise.showPending",
         "title": "Tracewise: Show changes without a reason"
+      },
+      {
+        "command": "tracewise.view.refresh",
+        "title": "Tracewise: Refresh the views",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "tracewise.view.addReason",
+        "title": "Add a reason",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "tracewise.view.openFile",
+        "title": "Open the file",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "tracewise.view.undo",
+        "title": "Undo this change",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "tracewise.showChangeById",
+        "title": "Tracewise: Show a change"
+      },
+      {
+        "command": "tracewise.addReasonTo",
+        "title": "Tracewise: Add a reason to a change"
+      },
+      {
+        "command": "tracewise.undoById",
+        "title": "Tracewise: Undo a change"
+      },
+      {
+        "command": "tracewise.dismissReason",
+        "title": "Tracewise: Dismiss the reason buttons"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "tracewise",
+          "title": "Tracewise",
+          "icon": "media/tracewise.svg"
+        }
+      ]
+    },
+    "views": {
+      "tracewise": [
+        {
+          "id": "tracewise.timeline",
+          "name": "Timeline",
+          "contextualTitle": "Tracewise timeline"
+        },
+        {
+          "id": "tracewise.pending",
+          "name": "Needs a reason"
+        },
+        {
+          "id": "tracewise.status",
+          "name": "Status",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "tracewise.view.addReason",
+          "when": "false"
+        },
+        {
+          "command": "tracewise.view.openFile",
+          "when": "false"
+        },
+        {
+          "command": "tracewise.view.undo",
+          "when": "false"
+        },
+        {
+          "command": "tracewise.showChangeById",
+          "when": "false"
+        },
+        {
+          "command": "tracewise.addReasonTo",
+          "when": "false"
+        },
+        {
+          "command": "tracewise.undoById",
+          "when": "false"
+        },
+        {
+          "command": "tracewise.dismissReason",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "tracewise.view.refresh",
+          "when": "view == tracewise.timeline",
+          "group": "navigation"
+        },
+        {
+          "command": "tracewise.view.refresh",
+          "when": "view == tracewise.pending",
+          "group": "navigation"
+        },
+        {
+          "command": "tracewise.view.refresh",
+          "when": "view == tracewise.status",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "tracewise.view.addReason",
+          "when": "viewItem == change || viewItem == pending",
+          "group": "inline@1"
+        },
+        {
+          "command": "tracewise.view.openFile",
+          "when": "viewItem == change || viewItem == pending",
+          "group": "inline@2"
+        },
+        {
+          "command": "tracewise.view.undo",
+          "when": "viewItem == change",
+          "group": "inline@3"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",

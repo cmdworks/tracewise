@@ -1,9 +1,12 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
+import { ChangesProvider, StatusProvider } from "./views.ts";
+import { HOVER_COMMANDS, hoverCard, marksFor, type MarkKind } from "./marks.ts";
+import { pendingRows, statusRows, timelineRows, type LogChange, type PendingChange, type Row } from "./timeline.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
-import { actorLabel, isChangeId, type BlameRow } from "./format.ts";
+import { actorLabel, groupRuns, isChangeId, type BlameRow } from "./format.ts";
 import { debouncedPerKey, pathToRecord } from "./save.ts";
 import { viewOf, type State } from "./status.ts";
 
@@ -21,10 +24,26 @@ export function activate(context: vscode.ExtensionContext): void {
   const decoration = vscode.window.createTextEditorDecorationType({
     after: { margin: "0 0 0 2.5em", color: new vscode.ThemeColor("editorCodeLens.foreground"), fontStyle: "italic" },
   });
-  context.subscriptions.push(output, bar, decoration);
+  // a coloured bar and a light wash on the lines Tracewise has seen change: agents orange, people blue, anything else yellow
+  const markColor: Record<MarkKind, string> = { agent: "charts.orange", human: "charts.blue", other: "charts.yellow" };
+  const markDecoration = Object.fromEntries(
+    (Object.keys(markColor) as MarkKind[]).map((kind) => [
+      kind,
+      vscode.window.createTextEditorDecorationType({
+        isWholeLine: true,
+        borderStyle: "solid",
+        borderWidth: "0 0 0 3px",
+        borderColor: new vscode.ThemeColor(markColor[kind]),
+        overviewRulerColor: new vscode.ThemeColor(markColor[kind]),
+        overviewRulerLane: vscode.OverviewRulerLane.Left,
+        backgroundColor: { agent: "rgba(224, 99, 36, 0.08)", human: "rgba(122, 167, 240, 0.08)", other: "rgba(240, 178, 92, 0.08)" }[kind],
+      }),
+    ]),
+  ) as Record<MarkKind, vscode.TextEditorDecorationType>;
+  context.subscriptions.push(output, bar, decoration, ...Object.values(markDecoration));
 
   // The quick "why?" after a save: a few status bar buttons that go away by themselves. Nothing is modal and nothing waits for it.
-  const askItems = Array.from({ length: 6 }, (_, i) => vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000 - i));
+  const askItems = Array.from({ length: 7 }, (_, i) => vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000 - i));
   let shownChoices: Choice[] = [];
   let onPick: ((choice: Choice) => void) | undefined;
   const short = (text: string) => (text.length > 30 ? `${text.slice(0, 29)}…` : text);
@@ -33,10 +52,10 @@ export function activate(context: vscode.ExtensionContext): void {
       shownChoices = choices;
       onPick = pick;
       askItems[0].text = `$(comment) Why did ${title} change?`;
-      askItems[0].tooltip = "Pick a reason. If you ignore this it goes away by itself.";
+      askItems[0].tooltip = "Pick a reason, or dismiss this. It also goes away when you close the file.";
       askItems[0].backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
       askItems[0].show();
-      askItems.slice(1).forEach((item, i) => {
+      askItems.slice(1, 6).forEach((item, i) => {
         const choice = choices[i];
         if (!choice) return item.hide();
         item.text = short(choice.label);
@@ -44,12 +63,16 @@ export function activate(context: vscode.ExtensionContext): void {
         item.command = { command: "tracewise.pickReason", title: choice.label, arguments: [i] };
         item.show();
       });
+      askItems[6].text = "$(close)";
+      askItems[6].tooltip = "Dismiss: no reason for these changes";
+      askItems[6].command = "tracewise.dismissReason";
+      askItems[6].show();
     },
     hide() {
       askItems.forEach((item) => item.hide());
     },
   };
-  const prompt = new WhyPrompt(promptUi, () => vscode.workspace.getConfiguration("tracewise").get<number>("askWhySeconds", 3));
+  const prompt = new WhyPrompt(promptUi, () => vscode.workspace.getConfiguration("tracewise").get<number>("askWhySeconds", 0));
   context.subscriptions.push(...askItems, { dispose: () => prompt.dismiss() });
 
   const settings = () => vscode.workspace.getConfiguration("tracewise");
@@ -93,7 +116,9 @@ export function activate(context: vscode.ExtensionContext): void {
     blameOf.delete(file);
     generation.set(file, (generation.get(file) ?? 0) + 1);
     for (const editor of vscode.window.visibleTextEditors) {
-      if (editor.document.uri.fsPath === file) editor.setDecorations(decoration, []);
+      if (editor.document.uri.fsPath !== file) continue;
+      editor.setDecorations(decoration, []);
+      for (const kind of Object.keys(markDecoration) as MarkKind[]) editor.setDecorations(markDecoration[kind], []);
     }
   }
 
@@ -119,15 +144,20 @@ export function activate(context: vscode.ExtensionContext): void {
         const range = document.lineAt(label.line).range;
         return {
           range: new vscode.Range(range.end, range.end),
-          hoverMessage: new vscode.MarkdownString(label.hover),
           renderOptions: { after: { contentText: label.text } },
         };
       });
     editor.setDecorations(decoration, options);
+    const ranges: Record<MarkKind, vscode.Range[]> = { agent: [], human: [], other: [] };
+    for (const mark of marksFor(rows)) {
+      if (mark.start >= document.lineCount) continue;
+      ranges[mark.kind].push(new vscode.Range(mark.start, 0, Math.min(mark.end, document.lineCount - 1), 0));
+    }
+    for (const kind of Object.keys(ranges) as MarkKind[]) editor.setDecorations(markDecoration[kind], ranges[kind]);
   }
 
   async function refresh(editor = vscode.window.activeTextEditor): Promise<void> {
-    await Promise.all([refreshBlame(editor), refreshStatus(editor)]);
+    await Promise.all([refreshBlame(editor), refreshStatus(editor), refreshViews()]);
   }
 
   const record = debouncedPerKey(300, (file) => {
@@ -141,6 +171,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const changes = ids.filter((i): i is string => typeof i === "string");
         if (!changes.length) return;
         prompt.ask(
+          file,
           path.basename(file),
           async (why) => {
             for (const id of changes) {
@@ -170,6 +201,109 @@ export function activate(context: vscode.ExtensionContext): void {
     return row ? { file, line: editor.selection.active.line + 1, row } : undefined;
   };
 
+  // ---- the sidebar: the desktop app's views (timeline, changes that need a reason, status) inside the editor ----
+  let projectRoot: string | undefined;
+  /** The project folder to ask about: the active file's folder (Tracewise finds the project from there), else the workspace. */
+  const projectDir = (): string | undefined => {
+    const editor = vscode.window.activeTextEditor;
+    const file = editor?.document.uri.scheme === "file" ? editor.document.uri.fsPath : undefined;
+    return (file && folderOf(file)) || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  };
+  const readOpts = (cwd: string, timeoutMs = READ_TIMEOUT_MS) => ({ program: program(), cwd, timeoutMs });
+  const notUsable = (why: "missing" | "old" | "newer" | "untrusted"): string =>
+    ({
+      untrusted: "Trust this folder to see its history: Tracewise runs a program on your machine.",
+      missing: "The tracewise program was not found. Install it, or set tracewise.path.",
+      old: "This tracewise is too old for the extension. Update it.",
+      newer: "This tracewise is newer than the extension understands. Update the extension.",
+    })[why];
+
+  async function loadList<T>(args: string[], rows: (json: unknown) => T[], empty: string): Promise<{ rows: T[]; message?: string }> {
+    const cwd = projectDir();
+    if (!cwd) return { rows: [], message: "Open a folder to see its history." };
+    const usable = await use(["json-contract"]);
+    if (usable !== "ok") return { rows: [], message: notUsable(usable) };
+    const r = await run(args, readOpts(cwd));
+    if (!r.ok) return { rows: [], message: r.reason === "not-a-project" ? "This folder is not a Tracewise project. Run `tracewise init` in it." : r.message };
+    const list = rows(r.json);
+    return { rows: list, message: list.length ? undefined : empty };
+  }
+
+  const timelineView = new ChangesProvider("change", () =>
+    loadList(["log", "-l", "100"], (json) => (Array.isArray(json) ? timelineRows(json as LogChange[], new Date()) : []), "No changes recorded yet."),
+  );
+  const pendingView = new ChangesProvider("pending", () =>
+    loadList(["pending"], (json) => (Array.isArray(json) ? pendingRows(json as PendingChange[]) : []), "Every change has a reason."),
+  );
+  const statusView = new StatusProvider(async () => {
+    const cwd = projectDir();
+    if (!cwd) return { rows: [], message: "Open a folder to see its status." };
+    const usable = await use(["json-contract"]);
+    if (usable !== "ok") return { rows: [], message: notUsable(usable) };
+    const r = await run(["status"], readOpts(cwd));
+    if (!r.ok) return { rows: [], message: r.reason === "not-a-project" ? "This folder is not a Tracewise project." : r.message };
+    const status = r.json as Parameters<typeof statusRows>[0];
+    projectRoot = status.repo;
+    return { rows: statusRows(status) };
+  });
+  timelineView.view = vscode.window.createTreeView("tracewise.timeline", { treeDataProvider: timelineView });
+  pendingView.view = vscode.window.createTreeView("tracewise.pending", { treeDataProvider: pendingView });
+  statusView.view = vscode.window.createTreeView("tracewise.status", { treeDataProvider: statusView });
+  context.subscriptions.push(timelineView.view, pendingView.view, statusView.view);
+
+  async function refreshViews(): Promise<void> {
+    await Promise.all([timelineView.refresh(), pendingView.refresh(), statusView.refresh()]);
+  }
+
+  /** A command from a hover link gets the change id; one from a sidebar row gets the row. */
+  const idOf = (arg: Row | string | undefined): string | undefined => (typeof arg === "string" ? arg : arg?.id);
+
+  async function showChange(arg: Row | string | undefined): Promise<void> {
+    const id = idOf(arg);
+    const cwd = projectDir();
+    if (!id || !isChangeId(id) || !cwd) return;
+    const r = await run(["show", id], readOpts(cwd, RECORD_TIMEOUT_MS));
+    if (!r.ok) return void vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
+    const c = r.json as { actor: BlameRow["actor"]; op: string; path: string; why: string | null; diff?: string };
+    const head = [`# ${actorLabel(c.actor)} · ${c.op} ${c.path}`, c.why ? `# why: ${c.why}` : "# no reason given", `# change ${id}`, "", ""].join("\n");
+    const doc = await vscode.workspace.openTextDocument({ language: "diff", content: head + (c.diff ?? "(no diff recorded for this change)") });
+    await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
+  }
+
+  async function addReason(arg: Row | string | undefined): Promise<void> {
+    const id = idOf(arg);
+    const cwd = projectDir();
+    if (!id || !isChangeId(id) || !cwd) return;
+    const why = await vscode.window.showInputBox({ prompt: "Why was this changed?", placeHolder: "a short reason (Esc to cancel)" });
+    if (!why?.trim()) return;
+    const n = await run(["note", id, why.trim()], readOpts(cwd, RECORD_TIMEOUT_MS));
+    if (!n.ok) return void vscode.window.showWarningMessage(`Tracewise: ${n.message}`);
+    vscode.window.setStatusBarMessage("$(check) Tracewise: reason saved", 2000);
+    await refresh();
+  }
+
+  async function undoChange(arg: Row | string | undefined): Promise<void> {
+    const id = idOf(arg);
+    const cwd = projectDir();
+    if (!id || !isChangeId(id) || !cwd) return;
+    const opts = readOpts(cwd, RECORD_TIMEOUT_MS);
+    // ask first whether it can be undone at all: a change that was hash-only or conflicts is refused here, with the reason
+    const preview = await run(["undo", id, "--dry-run"], opts);
+    if (!preview.ok) return void vscode.window.showWarningMessage(`Tracewise cannot undo this change: ${preview.message}`);
+    const shown = await run(["show", id], opts);
+    const c = shown.ok ? (shown.json as { actor: BlameRow["actor"]; path: string; why: string | null }) : undefined;
+    const detail = c ? `${actorLabel(c.actor)} changed ${c.path}${c.why ? `: ${c.why}` : ""}` : `change ${id}`;
+    const answer = await vscode.window.showWarningMessage(
+      `Undo change ${id}?`,
+      { modal: true, detail: `${detail}\n\nOnly the lines this change wrote are taken back; your later edits to other lines stay.` },
+      "Undo",
+    );
+    if (answer !== "Undo") return;
+    const r = await run(["undo", id], opts);
+    if (!r.ok) vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
+    await refresh();
+  }
+
   context.subscriptions.push(
     vscode.commands.registerCommand("tracewise.refresh", () => refresh()),
     vscode.commands.registerCommand("tracewise.pickReason", (index: number) => {
@@ -189,21 +323,36 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!at || !isChangeId(at.row.change)) {
         return void vscode.window.showInformationMessage("Tracewise: no recorded change for this line (save the file first if you have edited it).");
       }
-      const opts = { program: program(), cwd: folderOf(at.file), timeoutMs: RECORD_TIMEOUT_MS };
-      // ask first whether it can be undone at all: a change that was hash-only or conflicts is refused here, with the reason
-      const preview = await run(["undo", at.row.change, "--dry-run"], opts);
-      if (!preview.ok) return void vscode.window.showWarningMessage(`Tracewise cannot undo this change: ${preview.message}`);
-      const who = actorLabel(at.row.actor);
-      const detail = at.row.why ? `${who}: ${at.row.why}` : who;
-      const answer = await vscode.window.showWarningMessage(
-        `Undo change ${at.row.change}?`,
-        { modal: true, detail: `${detail}\n\nOnly the lines this change wrote are taken back; your later edits to other lines stay.` },
-        "Undo",
-      );
-      if (answer !== "Undo") return;
-      const r = await run(["undo", at.row.change], opts);
-      if (!r.ok) vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
-      await refresh();
+      await undoChange(at.row.change);
+    }),
+    vscode.commands.registerCommand("tracewise.showChangeById", showChange),
+    vscode.commands.registerCommand("tracewise.addReasonTo", addReason),
+    vscode.commands.registerCommand("tracewise.undoById", undoChange),
+    vscode.commands.registerCommand("tracewise.view.refresh", () => refresh()),
+    vscode.commands.registerCommand("tracewise.view.addReason", addReason),
+    vscode.commands.registerCommand("tracewise.view.undo", undoChange),
+    vscode.commands.registerCommand("tracewise.view.openFile", async (row: Row | undefined) => {
+      if (row && projectRoot) await vscode.window.showTextDocument(vscode.Uri.file(path.join(projectRoot, row.path)));
+    }),
+    vscode.commands.registerCommand("tracewise.dismissReason", () => prompt.dismiss()),
+    // the hover over a changed line: who, when, why, and what to do about it
+    vscode.languages.registerHoverProvider(
+      { scheme: "file" },
+      {
+        provideHover(document, position) {
+          const rows = blameOf.get(document.uri.fsPath);
+          if (!rows || document.isDirty) return undefined;
+          const line = position.line + 1;
+          const run = groupRuns(rows).find((r) => r.row.change !== "baseline" && line >= r.start && line <= r.end);
+          if (!run) return undefined;
+          const card = new vscode.MarkdownString(hoverCard(run.row, run.end - run.start + 1, new Date()));
+          card.isTrusted = { enabledCommands: [...HOVER_COMMANDS] };
+          return new vscode.Hover(card, document.lineAt(position.line).range);
+        },
+      },
+    ),
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) void refreshViews();
     }),
     vscode.commands.registerCommand("tracewise.showPending", async () => {
       const file = vscode.window.activeTextEditor?.document.uri.fsPath;
@@ -230,6 +379,7 @@ export function activate(context: vscode.ExtensionContext): void {
       else reloaded(file);
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
+      prompt.dismissFor(doc.uri.fsPath);
       blameOf.delete(doc.uri.fsPath);
       generation.delete(doc.uri.fsPath);
     }),
