@@ -1,0 +1,524 @@
+/* The launch film. The stage is 1280x720 and always dark; it is scaled to fit by the component. */
+.film {
+  max-width: 1080px;
+  margin: 40px auto 0;
+  text-align: left;
+  --claude: #e06324;
+  --you: #7aa7f0;
+  --codex: #7fd18b;
+  --base: #8a90a0;
+  --ink: #e6e8ee;
+}
+.f-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid #2a2e38;
+  border-radius: 14px;
+  background: #0f1115;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+}
+.f-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 720px;
+  color: var(--ink);
+  font-family: var(--sl-font);
+  background: radial-gradient(1200px 600px at 80% 0%, #1b1613 0%, #0f1115 60%);
+}
+.f-sc {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  opacity: 0;
+}
+.f-stage code,
+.f-stage pre {
+  font-family: var(--sl-font-system-mono);
+  background: none;
+}
+.f-stage .p {
+  color: var(--claude);
+}
+.a-claude {
+  color: var(--claude);
+}
+.a-codex {
+  color: var(--codex);
+}
+.a-you {
+  color: var(--you);
+}
+.a-base,
+.a-script {
+  color: var(--base);
+}
+
+/* window chrome shared by the terminal, the app and the code view */
+.f-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+  background: #1b1e25;
+  border-bottom: 1px solid #2a2e38;
+}
+.f-bar i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #3b404d;
+}
+.f-bar em {
+  margin-left: 10px;
+  font-style: normal;
+  font-size: 17px;
+  color: #9aa0ad;
+}
+
+/* 1. the gap */
+.f-s-gap {
+  display: grid;
+  grid-template-columns: 560px 1fr;
+  gap: 64px;
+  align-items: center;
+  padding: 0 96px;
+}
+.f-files {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.f-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+  border: 1px solid #2a2e38;
+  border-radius: 12px;
+  background: #14161b;
+  font-size: 24px;
+}
+.f-badge {
+  padding: 4px 14px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.f-git {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  font-size: 26px;
+  line-height: 1.5;
+}
+.f-commit {
+  padding: 20px 24px;
+  border: 1px solid #2a2e38;
+  border-radius: 12px;
+  background: #14161b;
+  font-family: var(--sl-font-system-mono);
+  font-size: 22px;
+  color: #c9cdd6;
+}
+.f-commit span {
+  color: var(--base);
+}
+.f-gap-note {
+  font-size: 30px;
+}
+.f-count {
+  color: var(--claude);
+  font-weight: 700;
+  font-size: 64px;
+  font-variant-numeric: tabular-nums;
+}
+.f-gap2 {
+  color: #c9cdd6;
+}
+.f-gap {
+  color: var(--claude);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+/* 2. what it is */
+.f-s-what {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.f-name {
+  font-size: 96px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  background: linear-gradient(120deg, #e06324 30%, #f0a070);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  line-height: 1.05;
+}
+.f-tag {
+  font-size: 44px;
+  font-weight: 700;
+}
+.f-tag2 {
+  font-size: 30px;
+  font-weight: 500;
+  color: #c9cdd6;
+}
+.f-trio {
+  display: flex;
+  gap: 18px;
+  margin-top: 18px;
+}
+.f-trio span {
+  padding: 10px 26px;
+  border: 1px solid #2a2e38;
+  border-radius: 999px;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+/* 3. the terminal */
+.f-s-ask,
+.f-s-undo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.f-term,
+.f-code {
+  width: 1080px;
+  overflow: hidden;
+  border: 1px solid #2a2e38;
+  border-radius: 14px;
+  background: #14161b;
+}
+.f-term pre {
+  margin: 0;
+  padding: 26px 30px;
+  font-size: 20px;
+  line-height: 1.7;
+  color: var(--ink);
+  min-height: 430px;
+  white-space: pre-wrap;
+}
+
+/* 4. the app */
+.f-s-app {
+  display: grid;
+  place-items: center;
+}
+.f-win {
+  width: 1000px;
+  overflow: hidden;
+  border: 1px solid #2a2e38;
+  border-radius: 14px;
+  background: #14161b;
+}
+.f-shotbox {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+.f-shotbox img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.f-shot2 {
+  opacity: 0;
+}
+.f-menu {
+  position: absolute;
+  top: 40px;
+  right: 56px;
+  width: 340px;
+  margin: 0;
+  padding: 14px;
+  list-style: none;
+  border: 1px solid #3b404d;
+  border-radius: 14px;
+  background: #1f232c;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  font-size: 21px;
+  line-height: 1.5;
+}
+.f-menu li {
+  padding: 8px 10px;
+}
+.dotg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #7fd18b;
+}
+
+/* 5. editors */
+.f-s-editors figure {
+  position: absolute;
+  margin: 0;
+  width: 560px;
+  overflow: hidden;
+  border: 1px solid #2a2e38;
+  border-radius: 12px;
+  background: #14161b;
+}
+.f-s-editors img {
+  display: block;
+  width: 100%;
+}
+.f-ed1 {
+  left: 48px;
+  top: 150px;
+}
+.f-ed2 {
+  right: 48px;
+  top: 150px;
+}
+.f-edl {
+  position: absolute;
+  width: 560px;
+  top: 470px;
+  font-size: 26px;
+  font-weight: 600;
+  text-align: center;
+}
+.f-edl1 {
+  left: 48px;
+}
+.f-edl2 {
+  right: 48px;
+}
+
+/* 6. undo */
+.f-lines {
+  padding: 10px 0;
+}
+.f-ln {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 28px;
+  overflow: hidden;
+  font-size: 24px;
+  white-space: pre;
+}
+.f-ln.claude {
+  box-shadow: inset 4px 0 0 var(--claude);
+  background: rgba(224, 99, 36, 0.07);
+}
+.f-ln.you {
+  box-shadow: inset 4px 0 0 var(--you);
+  background: rgba(122, 167, 240, 0.07);
+}
+.f-cmd {
+  padding: 18px 28px 26px;
+  border-top: 1px solid #2a2e38;
+  font-family: var(--sl-font-system-mono);
+  font-size: 22px;
+  min-height: 112px;
+}
+.f-out {
+  margin-top: 6px;
+  color: var(--base);
+}
+
+/* 7. sharing */
+.f-s-share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+}
+.f-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.f-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 270px;
+  height: 140px;
+  border: 1px solid #3b404d;
+  border-radius: 16px;
+  background: #14161b;
+  font-size: 28px;
+  font-weight: 700;
+}
+.f-node small {
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--base);
+}
+.f-remote {
+  border-color: var(--claude);
+}
+.f-linkbox {
+  position: relative;
+  width: 150px;
+  height: 4px;
+}
+.f-link {
+  position: absolute;
+  inset: 0;
+  background: #3b404d;
+}
+.f-dot {
+  position: absolute;
+  left: 0;
+  top: -5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--claude);
+}
+.f-dot.d2 {
+  background: var(--you);
+}
+.f-ref {
+  font-size: 24px;
+  color: var(--claude);
+}
+.f-notes {
+  display: flex;
+  gap: 16px;
+}
+.f-note {
+  padding: 8px 20px;
+  border: 1px solid #2a2e38;
+  border-radius: 999px;
+  font-size: 20px;
+  color: #c9cdd6;
+}
+
+/* 8. install */
+.f-s-go {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  text-align: center;
+}
+.f-go-h {
+  font-size: 58px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.f-go-cmd {
+  max-width: 1100px;
+  padding: 20px 28px;
+  border: 1px solid #2a2e38;
+  border-radius: 14px;
+  background: #14161b;
+  font-family: var(--sl-font-system-mono);
+  font-size: 22px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 96px;
+}
+.f-go-sub {
+  font-size: 26px;
+  color: #c9cdd6;
+}
+
+/* the controls and the caption under the stage */
+.f-caption {
+  margin: 16px 2px 0;
+  min-height: 3.2em;
+  color: var(--sl-color-white);
+  font-size: 18px;
+  line-height: 1.5;
+}
+.f-step {
+  margin-right: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--tw-border);
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--tw-text-2);
+}
+.f-ctl {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+.f-pp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--tw-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sl-color-white);
+  cursor: pointer;
+}
+.f-pp:hover {
+  border-color: var(--sl-color-accent);
+}
+.f-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: #e06324;
+  height: 44px;
+}
+.f-clock {
+  flex: none;
+  font: 13px var(--sl-font-system-mono);
+  color: var(--tw-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.f-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.f-chips button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--tw-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tw-text-2);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.f-chips button.on {
+  border-color: var(--sl-color-accent);
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+}
+.f-pp:focus-visible,
+.f-range:focus-visible,
+.f-chips button:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .f-clock {
+    display: none;
+  }
+}
