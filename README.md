@@ -101,6 +101,8 @@ Also: a **hash-chained history** kept next to your project and not in your commi
 
 <!-- downloads:end -->
 
+VS Code extension: [tracewise-vscode-0.0.1-beta.vsix](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-vscode-0.0.1-beta.vsix) (Zed: install from source, see [editors](docs/editors.md)).
+
 The desktop app needs the command line (it offers to install it on first start); its page is [UI.md](UI.md). All files are on the [releases page](https://github.com/cmdworks/tracewise/releases).
 
 **Editor extensions** (they call the command line, so install it first):

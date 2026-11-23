@@ -23,6 +23,10 @@ def rows(note):
 for path, note in (("README.md", " · preview"), ("site/install.md", " (preview)")):
     s = open(path).read()
     new = re.sub(r"(<!-- downloads:start -->).*?(\n<!-- downloads:end -->)", lambda m: m.group(1) + rows(note) + m.group(2), s, flags=re.S)
+    # links written by hand elsewhere on the page: the release tag, and the version inside the file names
+    new = re.sub(r"releases/download/v[\w.\-]+/", f"releases/download/{tag}/", new)
+    new = re.sub(r"tracewise-(desktop-|vscode-)(\d[\w.\-]*?)(-macos|\.vsix)", lambda m: f"tracewise-{m.group(1)}{v}{m.group(3)}", new)
+    new = re.sub(r"(Download Tracewise )\d[\w.\-]*( \()", lambda m: f"{m.group(1)}{v}{m.group(2)}", new)
     if new != s:
         open(path, "w").write(new)
         print("updated", path, "->", tag)

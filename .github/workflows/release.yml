@@ -90,9 +90,41 @@ jobs:
           name: desktop-${{ matrix.target }}
           path: dmg/*
 
+  vscode:
+    name: VS Code extension
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: editors/vscode/pnpm-lock.yaml
+      - name: Package
+        working-directory: editors/vscode
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm package
+      - name: Name and checksum the extension
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p vsix
+          out="vsix/tracewise-vscode-$version.vsix"
+          cp editors/vscode/*.vsix "$out"
+          (cd vsix && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode
+          path: vsix/*
+
   publish:
     name: Publish
-    needs: [build, desktop]
+    needs: [build, desktop, vscode]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

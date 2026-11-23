@@ -1,6 +1,7 @@
 import DefaultTheme from "vitepress/theme";
 import type { Theme } from "vitepress";
 import Landing from "./Landing.vue";
+import Tabs from "./Tabs.vue";
 import InstallLine from "./InstallLine.vue";
 import "./custom.css";
 
@@ -10,5 +11,6 @@ export default {
   enhanceApp({ app }) {
     app.component("InstallLine", InstallLine);
     app.component("Landing", Landing);
+    app.component("Tabs", Tabs);
   },
 } satisfies Theme;

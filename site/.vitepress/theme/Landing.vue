@@ -2,6 +2,10 @@
 import { withBase } from "vitepress";
 import TerminalDemo from "./TerminalDemo.vue";
 import InstallLine from "./InstallLine.vue";
+import Tabs from "./Tabs.vue";
+import terminal from "@phosphor-icons/core/assets/duotone/terminal-window-duotone.svg?raw";
+import appWindow from "@phosphor-icons/core/assets/duotone/app-window-duotone.svg?raw";
+import codeIcon from "@phosphor-icons/core/assets/duotone/code-duotone.svg?raw";
 
 // Every statement here is taken from the docs; nothing is a measured number or a customer claim.
 const things = [
@@ -32,6 +36,7 @@ const guides = [
   <div class="landing">
     <!-- hero -->
     <section class="hero">
+      <p class="name">Tracewise</p>
       <h1>A flight recorder<br />for your code</h1>
       <p class="sub">Who changed every line, when, and why: you, a coding agent, a script or git. Recorded, explained, reversible.</p>
       <div class="cta">
@@ -57,37 +62,81 @@ const guides = [
       </ul>
     </section>
 
-    <!-- editor: blame -->
-    <section class="row">
-      <div class="copy">
-        <h2>Blame on every line, in your editor</h2>
-        <p>The author and the reason sit at the end of each line in VS Code (and Cursor, Windsurf, Antigravity), and in a hover in Zed. Your own saves are recorded as yours and say which editor they came from.</p>
-        <a class="btn" :href="withBase('/docs/editors')">Editors guide</a>
-      </div>
-      <figure class="shot"><img :src="withBase('/screens/editor-vscode.png')" width="1600" height="868" loading="lazy" alt="VS Code showing parser.rs with the author and reason after each line" /></figure>
-    </section>
+    <!-- use it your way -->
+    <section class="block use" aria-labelledby="use">
+      <h2 id="use">Use it your way</h2>
+      <p class="lead">The same record, from the terminal, in a window or in your editor. All of them read the history Tracewise keeps for your project.</p>
+      <Tabs :labels="['CLI', 'Desktop app', 'Editors']" :icons="[terminal, appWindow, codeIcon]">
+        <template #tab0>
+          <div class="pane">
+            <div class="term">
+              <div class="bar"><i /><i /><i /></div>
+<pre><span class="c"># in your project</span>
+<span class="p">$</span> tracewise init
+<span class="p">$</span> tracewise agent install claude
 
-    <!-- editor: ask why -->
-    <section class="row flip">
-      <div class="copy">
-        <h2>One click says why</h2>
-        <p>After a save, Tracewise can ask for the reason: a popup with one-click answers, or your own words in a small tab. Small changes get an automatic reason, and you choose when it asks.</p>
-        <a class="btn" :href="withBase('/docs/configuration')">When it asks</a>
-      </div>
-      <figure class="shot"><img :src="withBase('/screens/editor-zed.png')" width="1600" height="868" loading="lazy" alt="Zed with a popup asking why parser.rs changed, with buttons for Bug fix, Refactor and New feature" /></figure>
-    </section>
-
-    <!-- app -->
-    <section class="row">
-      <div class="copy">
-        <h2>A live timeline of every change</h2>
-        <p>The desktop app shows each change with its author and reason, the diff, and an undo with a preview. A menu-bar icon shows whether Tracewise is recording, and starts or stops the watcher.</p>
-        <div class="two">
-          <a class="btn primary" :href="withBase('/install#desktop-app')">Get the desktop app</a>
-          <a class="btn" :href="withBase('/docs/desktop-app')">Guide</a>
-        </div>
-      </div>
-      <figure class="shot"><img :src="withBase('/screens/app-timeline.png')" width="1920" height="1080" loading="lazy" alt="The Tracewise desktop app: a timeline of changes with who made each one and why" /></figure>
+<span class="c"># ...edit files, let agents edit files...</span>
+<span class="p">$</span> tracewise log
+<span class="p">$</span> tracewise why src/app.rs:42
+<span class="p">$</span> tracewise undo &lt;change id&gt;</pre>
+            </div>
+            <div class="side">
+              <ul class="points">
+                <li><b>Every command speaks JSON</b> with <code>--json</code>, for scripts and agents.</li>
+                <li><b>Hooks for your agents</b>: Claude Code, Codex, Cursor, Gemini, Antigravity.</li>
+                <li><b>Shell and git wrappers</b> attribute changes made by commands and scripts.</li>
+                <li><b>You choose how much it watches</b>: agents only, agents and your terminal, or everything.</li>
+              </ul>
+              <div class="actions">
+                <a class="btn primary" :href="withBase('/docs/getting-started')">Getting started</a>
+                <a class="btn" :href="withBase('/docs/commands')">All commands</a>
+              </div>
+            </div>
+          </div>
+        </template>
+        <template #tab1>
+          <div class="pane">
+            <Tabs small :labels="['Timeline', 'A change', 'Line by line']">
+              <template #tab0><figure class="shot"><div class="bar"><i /><i /><i /></div><img :src="withBase('/screens/app-timeline.png')" width="1920" height="1080" loading="lazy" alt="The Tracewise desktop app: a timeline of changes with who made each one and why" /></figure></template>
+              <template #tab1><figure class="shot"><div class="bar"><i /><i /><i /></div><img :src="withBase('/screens/app-inspector.png')" width="1920" height="1080" loading="lazy" alt="One change opened: the agent, the reason and the diff" /></figure></template>
+              <template #tab2><figure class="shot"><div class="bar"><i /><i /><i /></div><img :src="withBase('/screens/app-blame.png')" width="1920" height="1080" loading="lazy" alt="The Files tab: each line of a file with the agent that wrote it and the reason" /></figure></template>
+            </Tabs>
+            <div class="side">
+              <ul class="points">
+                <li><b>Live timeline</b> of every change, with its author and reason.</li>
+                <li><b>Line by line</b>: who wrote each line, and why.</li>
+                <li><b>Undo with a preview</b>, then redo if you change your mind.</li>
+                <li><b>A menu-bar icon</b> shows whether Tracewise is recording, with start and stop for the watcher.</li>
+              </ul>
+              <p class="note">macOS disk image, preview. It offers to install the command line if it is missing.</p>
+              <div class="actions">
+                <a class="btn primary" :href="withBase('/install#desktop-app')">Download for macOS</a>
+                <a class="btn" :href="withBase('/docs/desktop-app')">Desktop app guide</a>
+              </div>
+            </div>
+          </div>
+        </template>
+        <template #tab2>
+          <div class="pane">
+            <Tabs small :labels="['Zed', 'VS Code']">
+              <template #tab0><figure class="shot"><img :src="withBase('/screens/editor-zed.png')" width="1600" height="868" loading="lazy" alt="Zed with a popup asking why parser.rs changed, with buttons for Bug fix, Refactor and New feature" /></figure></template>
+              <template #tab1><figure class="shot"><img :src="withBase('/screens/editor-vscode.png')" width="1600" height="868" loading="lazy" alt="VS Code showing parser.rs with the author and reason after each line" /></figure></template>
+            </Tabs>
+            <div class="side">
+              <ul class="points">
+                <li><b>Blame on the line</b> in VS Code (and Cursor, Windsurf, Antigravity), and on hover in Zed.</li>
+                <li><b>Your saves are recorded</b> as yours, and say which editor they came from, without a background watcher.</li>
+                <li><b>Asks why</b> after a save, if you want: a popup with one-click reasons, and your own words in a small tab. Small changes get an automatic reason.</li>
+              </ul>
+              <p class="note">Other editors work through <code>tracewise lsp</code>.</p>
+              <div class="actions">
+                <a class="btn primary" :href="withBase('/install#editor-extensions')">Get the extensions</a>
+                <a class="btn" :href="withBase('/docs/editors')">Editors guide</a>
+              </div>
+            </div>
+          </div>
+        </template>
+      </Tabs>
     </section>
 
     <!-- presets -->
@@ -189,6 +238,17 @@ h3 {
   margin: 0;
   border: 0;
   padding: 0;
+}
+.name {
+  margin: 0 0 4px;
+  font-size: clamp(36px, 6vw, 60px);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  background: linear-gradient(120deg, #e06324 30%, #f0a070);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 h1 {
   font-size: clamp(36px, 6vw, 60px);
@@ -308,48 +368,88 @@ code {
   margin-bottom: 4px;
 }
 
-/* alternating rows: text on one side, the real screenshot on the other, both centred on the same line */
-.row {
+/* tabbed section: the picture or the commands on the left, what it gives you on the right, both starting on the same line */
+.use :deep(.tablist) {
+  margin-top: 28px;
+}
+.pane {
   display: grid;
-  gap: 32px;
+  gap: 28px;
   grid-template-columns: 1fr;
-  align-items: center;
-  padding-bottom: var(--gap);
+  align-items: start;
 }
-.row .copy p {
-  margin: 12px 0 24px;
-  color: var(--vp-c-text-2);
-  line-height: 1.65;
-  max-width: 48ch;
-}
-.two {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-@media (min-width: 900px) {
-  .row {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 56px;
-  }
-  .row.flip {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  }
-  .row.flip .copy {
-    order: 2;
+@media (min-width: 960px) {
+  .pane {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 40px;
   }
 }
+.term,
 .shot {
   margin: 0;
   overflow: hidden;
+  background: #14161b;
   border: 1px solid #2a2e38;
   border-radius: 12px;
-  background: #14161b;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 .shot img {
   display: block;
   width: 100%;
   height: auto;
+}
+.bar {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  background: #1b1e25;
+  border-bottom: 1px solid #2a2e38;
+}
+.bar i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3b404d;
+}
+.term pre {
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  color: #e6e8ee;
+  font: 13px/1.6 var(--vp-font-family-mono);
+}
+.term .p {
+  color: #e06324;
+  user-select: none;
+}
+.term .c {
+  color: #9aa0ad;
+}
+.points {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.points li {
+  padding-left: 14px;
+  border-left: 2px solid var(--vp-c-brand-3);
+  color: var(--vp-c-text-2);
+  line-height: 1.55;
+}
+.points b {
+  color: var(--vp-c-text-1);
+}
+.note {
+  margin: 10px 0 16px;
+  font-size: 13px;
+  color: var(--vp-c-text-3);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 /* presets */
