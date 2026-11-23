@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
 import { actorLabel, isChangeId, type BlameRow } from "./format.ts";
@@ -21,6 +22,35 @@ export function activate(context: vscode.ExtensionContext): void {
     after: { margin: "0 0 0 2.5em", color: new vscode.ThemeColor("editorCodeLens.foreground"), fontStyle: "italic" },
   });
   context.subscriptions.push(output, bar, decoration);
+
+  // The quick "why?" after a save: a few status bar buttons that go away by themselves. Nothing is modal and nothing waits for it.
+  const askItems = Array.from({ length: 6 }, (_, i) => vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000 - i));
+  let shownChoices: Choice[] = [];
+  let onPick: ((choice: Choice) => void) | undefined;
+  const short = (text: string) => (text.length > 30 ? `${text.slice(0, 29)}…` : text);
+  const promptUi: PromptUi = {
+    show(title, choices, pick) {
+      shownChoices = choices;
+      onPick = pick;
+      askItems[0].text = `$(comment) Why did ${title} change?`;
+      askItems[0].tooltip = "Pick a reason. If you ignore this it goes away by itself.";
+      askItems[0].backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+      askItems[0].show();
+      askItems.slice(1).forEach((item, i) => {
+        const choice = choices[i];
+        if (!choice) return item.hide();
+        item.text = short(choice.label);
+        item.tooltip = choice.custom ? "Type your own reason" : `Use "${choice.reason}" as the reason`;
+        item.command = { command: "tracewise.pickReason", title: choice.label, arguments: [i] };
+        item.show();
+      });
+    },
+    hide() {
+      askItems.forEach((item) => item.hide());
+    },
+  };
+  const prompt = new WhyPrompt(promptUi, () => vscode.workspace.getConfiguration("tracewise").get<number>("askWhySeconds", 3));
+  context.subscriptions.push(...askItems, { dispose: () => prompt.dismiss() });
 
   const settings = () => vscode.workspace.getConfiguration("tracewise");
   const program = () => settings().get<string>("path")?.trim() || "tracewise";
@@ -106,17 +136,22 @@ export function activate(context: vscode.ExtensionContext): void {
       const r = await run(["record", "--source", "vscode", file], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
       if (!r.ok && r.reason !== "not-a-project") output.appendLine(`record ${file}: ${r.message}`);
       await refresh();
-      if (r.ok && settings().get<boolean>("askWhySave", false)) {
+      if (r.ok && settings().get<boolean>("askWhySave", true)) {
         const ids = ((r.json as { changes?: unknown })?.changes ?? []) as unknown[];
         const changes = ids.filter((i): i is string => typeof i === "string");
         if (!changes.length) return;
-        const why = await vscode.window.showInputBox({ prompt: `Tracewise: why did you change ${path.basename(file)}?`, placeHolder: "a short reason (Esc to skip)" });
-        if (!why?.trim()) return;
-        for (const id of changes) {
-          const n = await run(["note", id, why.trim()], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
-          if (!n.ok) output.appendLine(`note ${id}: ${n.message}`);
-        }
-        await refresh();
+        prompt.ask(
+          path.basename(file),
+          async (why) => {
+            for (const id of changes) {
+              const n = await run(["note", id, why], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
+              if (!n.ok) output.appendLine(`note ${id}: ${n.message}`);
+            }
+            vscode.window.setStatusBarMessage("$(check) Tracewise: reason saved", 2000);
+            await refresh();
+          },
+          async () => vscode.window.showInputBox({ prompt: `Tracewise: why did you change ${path.basename(file)}?`, placeHolder: "a short reason (Esc to skip)" }),
+        );
       }
     })();
   });
@@ -137,6 +172,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("tracewise.refresh", () => refresh()),
+    vscode.commands.registerCommand("tracewise.pickReason", (index: number) => {
+      const choice = shownChoices[index];
+      if (choice) onPick?.(choice);
+    }),
     vscode.commands.registerCommand("tracewise.showChange", async () => {
       const at = lineChange();
       if (!at) return void vscode.window.showInformationMessage("Tracewise: no recorded change for this line (save the file first if you have edited it).");

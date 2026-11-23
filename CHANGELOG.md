@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **vscode:** after a save that changed something, reason buttons appear in the status bar (Same as last, Bug fix, Refactor, New feature, Type my own…); they go away by themselves after `tracewise.askWhySeconds` (default 3) and never block the editor. Replaces the input box of `tracewise.askWhySave`, which is now on by default.
+
 ## [0.0.1-beta] - 2026-11-23
 
 First public beta of the restarted repository: everything below, plus the desktop app with its menu bar and the Zed and VS Code extensions.

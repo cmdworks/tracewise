@@ -53,8 +53,15 @@
         },
         "tracewise.askWhySave": {
           "type": "boolean",
-          "default": false,
-          "markdownDescription": "After each save that changed something, ask why (Esc skips). The answer is stored as the reason of that change."
+          "default": true,
+          "markdownDescription": "After a save that changed something, show a few buttons in the status bar to say why (Bug fix, Refactor, New feature, your own words). They go away by themselves if you ignore them; nothing is blocked."
+        },
+        "tracewise.askWhySeconds": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 30,
+          "markdownDescription": "How many seconds the reason buttons stay before they go away."
         },
         "tracewise.blame.enabled": {
           "type": "boolean",
