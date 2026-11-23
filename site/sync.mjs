@@ -41,7 +41,7 @@ mkdirSync(join(out, "public/screens"), { recursive: true });
 for (const f of readdirSync(join(root, "site/assets"))) copyFileSync(join(root, "site/assets", f), join(out, "public/screens", f));
 
 // Phosphor duotone icons (MIT) for the home page feature cards, in the brand color so they show on light and dark backgrounds
-const icons = { search: "magnifying-glass", undo: "arrow-counter-clockwise", lock: "lock-key", verified: "seal-check", share: "share-network", desktop: "app-window" };
+const icons = { search: "magnifying-glass", undo: "arrow-counter-clockwise", lock: "lock-key", verified: "seal-check", share: "share-network", desktop: "app-window", code: "code", presets: "sliders-horizontal" };
 for (const [name, file] of Object.entries(icons)) {
   const svg = readFileSync(join(root, "site/node_modules/@phosphor-icons/core/assets/duotone", `${file}-duotone.svg`), "utf8").replace('fill="currentColor"', 'fill="#e06324"');
   writeFileSync(join(out, "public/icons", `${name}.svg`), svg);
