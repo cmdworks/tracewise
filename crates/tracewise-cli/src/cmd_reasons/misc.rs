@@ -16,7 +16,7 @@ pub(crate) fn run_adopt_copy(json: bool, repo_paths: &RepoPaths) {
     if !json {
         println!("adopted: new project id {}", info.id);
     }
-    cmd_history::repo::run_init(json, repo_paths, &info);
+    cmd_history::repo::run_init(json, repo_paths, &info, None);
 }
 
 pub(crate) fn run_ps(json: bool, repo_paths: &RepoPaths) {

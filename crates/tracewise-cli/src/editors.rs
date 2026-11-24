@@ -439,3 +439,46 @@ mod tests {
         assert!(std::fs::read_to_string(dir.path().join("keymap.json")).unwrap().contains("task::Spawn"));
     }
 }
+
+/// `tracewise editors vscode`: whether VS Code is here and has the extension, and with `--apply` installs it from a packaged `.vsix`.
+pub(crate) fn run_vscode(apply: bool, vsix: Option<PathBuf>) -> i32 {
+    use crate::detect::{editors, find_vsix, vscode_cli, Probe};
+    let probe = Probe::current();
+    let code = editors(&probe).into_iter().find(|e| e.id == "vscode");
+    let Some(code) = code.filter(|e| e.installed) else {
+        println!("VS Code was not found on this Mac (also looked for Cursor-style forks: use that editor's own extension view with the .vsix).");
+        return 1;
+    };
+    println!("VS Code: found. Tracewise extension: {}.", if code.extension == Some(true) { "installed" } else { "not installed" });
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let mut dirs: Vec<PathBuf> = exe_dir.into_iter().collect();
+    dirs.push(tracewise_core::get_tracewise_home().join("vsix"));
+    let file = find_vsix(vsix.as_deref(), &dirs);
+    let Some(cli) = vscode_cli(&probe) else {
+        println!("The `code` command was not found. In VS Code: Command Palette, \"Shell Command: Install 'code' command in PATH\", then run this again.");
+        return 1;
+    };
+    let Some(file) = file else {
+        println!("No packaged extension found. Download tracewise-vscode-<version>.vsix from the release page, then:\n  tracewise editors vscode --vsix <file> --apply");
+        return 1;
+    };
+    println!("Would run: {} --install-extension {} --force", cli.display(), file.display());
+    if !apply {
+        println!("Add --apply to do it. Then reload the VS Code window.");
+        return 0;
+    }
+    match std::process::Command::new(&cli).arg("--install-extension").arg(&file).arg("--force").status() {
+        Ok(s) if s.success() => {
+            println!("Installed. Reload the VS Code window (Command Palette: Developer: Reload Window).");
+            0
+        }
+        Ok(s) => {
+            eprintln!("tracewise: `code` stopped with {s}");
+            1
+        }
+        Err(e) => {
+            eprintln!("tracewise: could not run {}: {e}", cli.display());
+            1
+        }
+    }
+}

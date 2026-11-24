@@ -302,14 +302,14 @@ pub(crate) fn install_agent_quiet(
 /// `init`, for every agent whose home folder exists (never creating one): Claude gets user-scope hooks (it loads
 /// `~/.claude/settings.json` in every folder) and its project copy is dropped so events do not fire twice; the other agents get
 /// project-scope hooks as `agent install` writes them, since it is unverified that they load a user-level file. Every agent set up
-/// also gets the `AGENTS.md` block. Returns the files written.
-pub(crate) fn install_for_init(repo_paths: &RepoPaths, home: &Path) -> Vec<String> {
+/// also gets the `AGENTS.md` block. Only the agents named in `only` are set up (see `detect::select`). Returns the files written.
+pub(crate) fn install_for_init(repo_paths: &RepoPaths, home: &Path, only: &[&str]) -> Vec<String> {
     let mut files = Vec::new();
     if home.as_os_str().is_empty() {
         return files;
     }
     for (name, cfg) in &AGENT_CONFIGS {
-        if !home.join(cfg).parent().is_some_and(Path::is_dir) {
+        if !only.contains(name) || !home.join(cfg).parent().is_some_and(Path::is_dir) {
             continue;
         }
         let scope = if *name == "claude" { AgentScope::User } else { AgentScope::Project };

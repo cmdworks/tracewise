@@ -219,6 +219,7 @@ fn print_setup_result(env: &Env, m: &Manifest, opts: &SetupOptions) {
     if let Some(b) = &m.zshrc_backup {
         println!("{}", row("Backup", tilde(env, Path::new(b))));
     }
+    crate::detect::print_found(&crate::detect::Probe::current());
     println!("\n  {}", paint(BOLD, "Next"));
     println!("    {}  Open a new terminal", paint(DIM, "1"));
     println!("    {}  {}", paint(DIM, "2"), "cd your-project && tracewise init");

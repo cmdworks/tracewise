@@ -10,6 +10,10 @@ fn tw(dir: &Path, home: &Path, args: &[&str]) -> common::Run {
         .env("TRACEWISE_HOME", home)
         .env("HOME", home)
         .env("TRACEWISE_ACTOR", "human:me")
+        // a person's shell: the markers of the agent these tests may run inside must not make it an agent
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("ANTIGRAVITY_AGENT")
         .output()
         .unwrap();
     common::Run {
@@ -264,13 +268,34 @@ fn init_tells_agents_without_a_skill_through_agents_md() {
     assert!(std::fs::read_to_string(dir.path().join("AGENTS.md")).unwrap().contains("tracewise:start"));
 }
 
-#[test]
-fn init_gives_other_agents_project_hooks_and_claude_user_hooks() {
-    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    for d in [".claude", ".codex", ".cursor"] {
-        std::fs::create_dir(home.path().join(d)).unwrap();
+fn installed(home: &std::path::Path, dirs: &[&str]) {
+    for d in dirs {
+        std::fs::create_dir(home.join(d)).unwrap();
     }
+}
+
+#[test]
+fn init_connects_claude_and_only_the_agents_the_project_uses() {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    installed(home.path(), &[".claude", ".codex", ".gemini", ".cursor"]);
+    std::fs::create_dir(dir.path().join(".cursor")).unwrap(); // this project uses Cursor
     let run = tw(dir.path(), home.path(), &["init"]);
+    assert!(run.ok(), "{}", run.err);
+    assert!(std::fs::read_to_string(home.path().join(".claude/settings.json")).unwrap().contains("--from claude"));
+    assert!(std::fs::read_to_string(dir.path().join(".cursor/hooks.json")).unwrap().contains("--from cursor"));
+    for left_out in [".codex", ".gemini"] {
+        assert!(!dir.path().join(left_out).exists(), "{left_out} is installed here but not used by this project");
+    }
+    assert!(!home.path().join(".codex/hooks.json").exists());
+    assert!(run.out.contains("Agents connected here: claude, cursor"), "{}", run.out);
+    assert!(run.out.contains("Installed, not connected here: codex, gemini"), "{}", run.out);
+}
+
+#[test]
+fn init_agents_all_gives_every_installed_agent_project_hooks() {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    installed(home.path(), &[".claude", ".codex", ".cursor"]);
+    let run = tw(dir.path(), home.path(), &["init", "--agents", "all"]);
     assert!(run.ok(), "{}", run.err);
     assert!(std::fs::read_to_string(home.path().join(".claude/settings.json")).unwrap().contains("--from claude"));
     for (agent, cfg) in [("codex", ".codex/hooks.json"), ("cursor", ".cursor/hooks.json")] {
@@ -278,6 +303,58 @@ fn init_gives_other_agents_project_hooks_and_claude_user_hooks() {
         assert!(!home.path().join(cfg).exists(), "{cfg} is not written for the user");
     }
     assert!(!dir.path().join(".claude/settings.json").exists());
+}
+
+#[test]
+fn init_agents_takes_a_list_none_and_refuses_a_name_it_does_not_know() {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    installed(home.path(), &[".claude", ".codex", ".gemini"]);
+    let one = tw(dir.path(), home.path(), &["init", "--agents", "gemini", "--json"]);
+    assert!(one.ok(), "{}", one.err);
+    let v = one.json();
+    assert_eq!(v["agents"]["connected"], serde_json::json!(["gemini"]));
+    assert_eq!(v["agents"]["not_connected"], serde_json::json!(["claude", "codex"]));
+    assert_eq!(v["agents"]["from"], "flag");
+    assert!(dir.path().join(".gemini/hooks.json").is_file() || dir.path().join(".gemini/settings.json").is_file());
+    assert!(!dir.path().join(".codex").exists());
+    let other = tempfile::tempdir().unwrap();
+    let none = tw(other.path(), home.path(), &["init", "--agents", "none"]);
+    assert!(none.ok() && none.out.contains("No agent connected here"), "{}", none.out);
+    assert!(!other.path().join("AGENTS.md").exists(), "nothing connected, no rules file");
+    let bad = tw(other.path(), home.path(), &["init", "--agents", "emacs"]);
+    assert_eq!(bad.code, 2, "{}", bad.err);
+    assert!(bad.err.contains("unknown agent `emacs`"), "{}", bad.err);
+}
+
+#[test]
+fn a_named_agent_that_is_not_installed_is_said_not_silently_skipped() {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    installed(home.path(), &[".claude"]);
+    let run = tw(dir.path(), home.path(), &["init", "--agents", "claude,codex"]);
+    assert!(run.ok(), "{}", run.err);
+    assert!(run.err.contains("codex is not installed here"), "{}", run.err);
+    assert!(!dir.path().join(".codex").exists());
+}
+
+#[test]
+fn the_choice_can_be_kept_for_a_project_and_for_everyone() {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    installed(home.path(), &[".claude", ".codex", ".gemini"]);
+    // per project: `tracewise config set init.agents codex` in a project
+    assert!(tw(dir.path(), home.path(), &["init", "--agents", "none"]).ok());
+    let set = tw(dir.path(), home.path(), &["config", "set", "init.agents", "codex"]);
+    assert!(set.ok(), "{}", set.err);
+    let again = tw(dir.path(), home.path(), &["init", "--json"]);
+    assert_eq!(again.json()["agents"]["connected"], serde_json::json!(["codex"]));
+    assert_eq!(again.json()["agents"]["from"], "project");
+    // for everyone, used by a project that says nothing
+    let other = tempfile::tempdir().unwrap();
+    assert!(tw(other.path(), home.path(), &["config", "set", "--global", "init.agents", "all"]).ok());
+    let run = tw(other.path(), home.path(), &["init", "--json"]);
+    assert_eq!(run.json()["agents"]["connected"], serde_json::json!(["claude", "codex", "gemini"]));
+    assert_eq!(run.json()["agents"]["from"], "global");
+    let bad = tw(other.path(), home.path(), &["config", "set", "init.agents", "everything"]);
+    assert!(!bad.ok(), "{}", bad.out);
 }
 
 #[test]

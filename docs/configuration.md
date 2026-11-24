@@ -58,6 +58,20 @@ mode = "warn"          # off | warn | enforce
 
 A reason must be at least 12 characters and not a placeholder. People are never forced.
 
+## Which agents `init` connects
+
+`tracewise init` connects **Claude Code** (its hooks live in your home folder and cost a project nothing) and the other agents **this project uses** and that are installed on your machine: Codex, Gemini CLI, Antigravity and Cursor are connected only where the project has their folder or file (`.codex`, `.gemini` or `GEMINI.md`, `.agents`, `.cursor` or `.cursorrules`). In a terminal, when agents are installed that the project does not use, `init` asks once what to do, and can keep the answer for new projects. After it, it says what was connected and what was left out.
+
+```bash
+tracewise init --agents all                      # every installed agent
+tracewise init --agents claude,cursor            # these
+tracewise init --agents none                     # no agent hooks here
+tracewise config set init.agents cursor          # remembered for this project (.tracewiseconfig)
+tracewise config set --global init.agents all    # remembered for every project
+```
+
+The values are `used` (the default), `all`, `none` or a list. The flag beats the project setting, which beats the global one. `tracewise agent install <name>` adds one agent to a project at any time.
+
 ## Capture
 
 ```toml

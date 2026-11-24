@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// (key, default, allowed values or a description, env variable that overrides it)
-const KEYS: [(&str, &str, &str, Option<&str>); 7] = [
+const KEYS: [(&str, &str, &str, Option<&str>); 8] = [
     ("profile.name", "core", "core | full", Some("TRACEWISE_PROFILE")),
     ("reasons.mode", "warn", "off | warn | enforce", Some("TRACEWISE_REASONS")),
     ("capture.mode", "full", "full | agents", Some("TRACEWISE_CAPTURE")),
@@ -11,6 +11,7 @@ const KEYS: [(&str, &str, &str, Option<&str>); 7] = [
     ("storage.max_file", "5mb", "<n>kb | <n>mb", None),
     ("storage.secrets", "hash", "hash | store", None),
     ("durability.level", "full", "full | normal", None),
+    ("init.agents", "used", "used | all | none | claude,codex,gemini,antigravity,cursor", None),
 ];
 
 fn valid(key: &str, v: &str) -> bool {
@@ -23,6 +24,7 @@ fn valid(key: &str, v: &str) -> bool {
         "storage.max_file" => (v.ends_with("kb") || v.ends_with("mb")) && num(&v[..v.len() - 2]),
         "storage.secrets" => matches!(v, "hash" | "store"),
         "durability.level" => matches!(v, "full" | "normal"),
+        "init.agents" => crate::detect::Choice::parse(v).is_ok(),
         _ => false,
     }
 }
@@ -98,6 +100,11 @@ fn lookup(key: &str, project: Option<&Path>) -> Option<(String, &'static str)> {
         return Some((v, "global"));
     }
     Some((default.to_string(), "default"))
+}
+
+/// The value and where it came from (`env`, `project`, `global`, `default`) for one known key: what the commands that read a setting use.
+pub(crate) fn value(key: &str, project: Option<&Path>) -> Option<(String, &'static str)> {
+    lookup(key, project)
 }
 
 fn fail(msg: &str) -> ! {

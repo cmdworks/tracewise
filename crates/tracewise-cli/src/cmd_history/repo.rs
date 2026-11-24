@@ -2,7 +2,7 @@
 use super::*;
 
 /// `recovery_secret` is `Some` only on the run that created the project: it is shown this once and never stored.
-pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project::ProjectInfo) {
+pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project::ProjectInfo, agents_flag: Option<&str>) {
     let secret = info.recovery_secret.as_deref();
     // shown before anything else can fail: it exists nowhere else
     if let Some(secret) = secret.filter(|_| !json) {
@@ -21,8 +21,17 @@ pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project
         fail(format!("failed to create data directory: {e}"));
     }
 
+    // which agents this project gets hooks for: asked for, set (per project or for everyone), or the ones it uses
+    let home = crate::cmd_agents::home_dir();
+    let (choice, source) = agents_choice(repo_paths, agents_flag, json, &home);
+    let installed = crate::detect::installed_agents(&home);
+    let selection = crate::detect::select(&choice, &crate::detect::used_here(&repo_paths.work_tree), &installed);
+    for m in &selection.missing {
+        eprintln!("tracewise: {m} is not installed here, so it was not connected");
+    }
     // before the baseline, so the files it writes in the project (AGENTS.md, project-scope hooks) are part of it
-    let agent_files = crate::cmd_agents::install_for_init(repo_paths, &crate::cmd_agents::home_dir());
+    let agent_files = crate::cmd_agents::install_for_init(repo_paths, &home, &selection.connect);
+    let left_out: Vec<&str> = installed.iter().copied().filter(|a| !selection.connect.contains(a)).collect();
 
     let files = walk_baseline_files(&repo_paths.work_tree);
     let (branch, head) = get_git_info(repo_paths);
@@ -38,6 +47,7 @@ pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project
         let mut doc = serde_json::json!({
             "id": info.id,
             "agent_files": agent_files,
+            "agents": { "choice": choice.describe(), "from": source, "connected": selection.connect, "not_connected": left_out },
             "repo": repo_paths.work_tree.to_string_lossy(),
             "data_dir": data_dir.to_string_lossy(),
             "files": files.len(),
@@ -51,7 +61,59 @@ pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project
         for f in &agent_files {
             println!("Wrote {f}");
         }
+        if selection.connect.is_empty() {
+            println!("No agent connected here ({source}: {}).", choice.describe());
+        } else {
+            println!("Agents connected here: {}", selection.connect.join(", "));
+        }
+        if !left_out.is_empty() {
+            println!("Installed, not connected here: {}. `tracewise agent install <name>` adds one; `tracewise init --agents all` all of them.", left_out.join(", "));
+        }
     }
+}
+
+/// The choice of agents for `init`: the flag, else the setting (`init.agents`, per project or for everyone), else the agents the
+/// project uses. When nothing was said anywhere and there is someone to ask, a person at a terminal is asked once, and can have the
+/// answer kept for new projects.
+fn agents_choice(repo_paths: &RepoPaths, flag: Option<&str>, json: bool, home: &Path) -> (crate::detect::Choice, &'static str) {
+    use crate::detect::{select, Choice};
+    use std::io::IsTerminal;
+    if let Some(text) = flag {
+        return match Choice::parse(text) {
+            Ok(c) => (c, "flag"),
+            Err(e) => {
+                eprintln!("tracewise: --agents: {e}");
+                process::exit(2);
+            }
+        };
+    }
+    let configured = crate::cmd_config::value("init.agents", Some(&repo_paths.work_tree));
+    if let Some((text, source)) = &configured {
+        if *source != "default" {
+            if let Ok(c) = Choice::parse(text) {
+                return (c, source);
+            }
+        }
+    }
+    let installed = crate::detect::installed_agents(home);
+    let used = crate::detect::used_here(&repo_paths.work_tree);
+    let by_default = select(&Choice::Used, &used, &installed).connect;
+    let others: Vec<&str> = installed.iter().copied().filter(|a| !by_default.contains(a)).collect();
+    if json || others.is_empty() || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return (Choice::Used, "default");
+    }
+    let join = |l: &[&str]| if l.is_empty() { "none".to_string() } else { l.join(", ") };
+    let options = vec![
+        (format!("Only what this project uses ({})", join(&by_default)), "recommended: other agents are not touched".to_string()),
+        (format!("Every agent installed here ({})", join(&installed)), "hooks for each in this project".to_string()),
+        ("None for now".to_string(), "`tracewise agent install <name>` adds one later".to_string()),
+    ];
+    let picked = crate::ui::choose_here(&format!("Installed here but not used by this project: {}. Which agents should record in it?", others.join(", ")), &options, 0);
+    let choice = [Choice::Used, Choice::All, Choice::Nothing][picked.min(2)].clone();
+    if crate::ui::confirm(&format!("Use \"{}\" for new projects too?", choice.describe())) {
+        crate::cmd_config::set(false, "init.agents", &choice.describe(), true, Some(&repo_paths.work_tree));
+    }
+    (choice, "asked")
 }
 
 pub(crate) fn run_status(json: bool, repo_paths: &RepoPaths) {

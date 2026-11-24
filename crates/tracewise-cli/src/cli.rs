@@ -155,7 +155,14 @@ pub struct Cli {
 pub enum Commands {
     /// Start recording the project here: the nearest folder above with .git or .tracewiseproject, else this folder
     #[command(visible_alias = "i")]
-    Init,
+    Init {
+        #[arg(
+            long,
+            value_name = "WHICH",
+            help = "Which agents to connect for this project: used (default: those it uses, plus Claude Code), all (every one installed), none, or a list such as claude,cursor"
+        )]
+        agents: Option<String>,
+    },
     /// Show the status of the project, or with a path who holds that file and who changed it lately
     #[command(after_help = "Examples:\n  tracewise status\n  tracewise status src/main.rs\n  tracewise status src/main.rs --limit 3 --json")]
     #[command(visible_alias = "st")]
@@ -398,10 +405,12 @@ pub enum Commands {
     },
     /// Set up an editor: `editors zed` prints (or with --apply writes) the Zed task and key that ask "why?" in Zed's own terminal; `editors zed --settings` asks what you want and prints, writes or opens the settings
     Editors {
-        #[arg(value_parser = ["zed"], help = "The editor")]
+        #[arg(value_parser = ["zed", "vscode"], help = "The editor")]
         editor: String,
-        #[arg(long, help = "Write the files instead of printing them (a backup of each existing file is kept)")]
+        #[arg(long, help = "Write the files instead of printing them (a backup of each existing file is kept); for vscode, install the extension")]
         apply: bool,
+        #[arg(long, help = "For vscode: the packaged extension (default: one next to this program or in ~/.tracewise/vsix)")]
+        vsix: Option<PathBuf>,
         #[arg(long, default_value = "cmd-alt-w", help = "The key that runs the task")]
         key: String,
         #[arg(long, help = "The editor's config folder (default ~/.config/zed)")]

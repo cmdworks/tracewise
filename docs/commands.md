@@ -10,7 +10,7 @@ Change ids are the 26-character ids shown by `log` (for example `01M6ZGHB9C46J2S
 |---|---|
 | `tracewise setup [--preset agents\|balanced\|full]` | install for this user (no `sudo`). In a terminal it asks how much to watch from a menu; `--preset` skips the question (see [capture presets](configuration.md#capture-presets)). `--capture agents\|full` still works, `--login yes\|no` decides whether the watcher starts at login |
 | `tracewise uninstall [--purge] [--purge-histories]` | remove what `setup` installed and the agents' user-scope hooks; `--purge` also deletes `~/.tracewise` except the project histories in `~/.tracewise/projects`, `--purge-histories` deletes those too |
-| `tracewise init` | start recording the project here (the nearest folder above with `.git` or `.tracewiseproject`, else this folder; a linked worktree uses its main checkout's project); installs Claude Code's hooks for your user and the other agents' hooks in the project; refuses the home folder and an unadopted copy |
+| `tracewise init` | start recording the project here (the nearest folder above with `.git` or `.tracewiseproject`, else this folder; a linked worktree uses its main checkout's project); connects Claude Code (its hooks are in your home folder) and only the other agents the project uses (a `.cursor`, `.codex`, `.gemini` or `.agents` folder, `GEMINI.md`, `CLAUDE.md` in it) and that are installed; `--agents all\|none\|claude,cursor` chooses by hand, and `config set init.agents ...` keeps the choice for a project or for everyone; refuses the home folder and an unadopted copy |
 | `tracewise doctor [--all]` | check this repository, or the whole installation |
 | `tracewise status` | this repository at a glance |
 

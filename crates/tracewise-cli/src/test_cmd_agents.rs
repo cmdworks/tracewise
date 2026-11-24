@@ -184,7 +184,7 @@ fn user_scope_without_a_home_folder_is_an_error() {
     assert!(install_agent_quiet(&repo, "claude", AgentScope::User, Path::new("")).is_err());
     assert!(handle_agent_uninstall(&repo, "claude", "user", Path::new(""), false).is_err());
     assert!(!user_hooks_exist(Path::new(""), "claude", ".claude/settings.json"));
-    assert!(install_for_init(&repo, Path::new("")).is_empty());
+    assert!(install_for_init(&repo, Path::new(""), &["claude"]).is_empty());
 }
 
 #[test]

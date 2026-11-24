@@ -16,6 +16,7 @@ mod bulk;
 mod capture_report;
 mod capture_preset;
 mod catch_up;
+mod detect;
 mod ide_agents;
 mod mcp;
 mod cli;
@@ -96,7 +97,10 @@ fn handle_early_commands(cli: &Cli) -> bool {
         };
         std::process::exit(code);
     }
-    if let Some(Commands::Editors { apply, ref key, ref dir, settings, ref when, after, every, hints, min_chars, min_lines, ref ignore, write, open, .. }) = cli.command {
+    if let Some(Commands::Editors { ref editor, apply, ref vsix, ref key, ref dir, settings, ref when, after, every, hints, min_chars, min_lines, ref ignore, write, open, .. }) = cli.command {
+        if editor == "vscode" {
+            std::process::exit(editors::run_vscode(apply, vsix.clone()));
+        }
         if settings {
             std::process::exit(editors::run_settings(editors::Settings { when: when.clone(), after, every, hints, min_chars, min_lines, ignore: ignore.clone() }, write, open, dir.clone()));
         }
@@ -200,8 +204,8 @@ fn handle_early_commands(cli: &Cli) -> bool {
         return true;
     }
 
-    if let Some(Commands::Init) = cli.command {
-        init_anywhere(cli.json, cli.directory.as_deref());
+    if let Some(Commands::Init { ref agents }) = cli.command {
+        init_anywhere(cli.json, cli.directory.as_deref(), agents.as_deref());
         return true;
     }
 
@@ -215,7 +219,7 @@ fn handle_early_commands(cli: &Cli) -> bool {
 
 /// `init` needs no existing project: the root is the nearest `.git` or marker above (a linked worktree's main checkout), else the
 /// current folder.
-fn init_anywhere(json: bool, directory: Option<&Path>) {
+fn init_anywhere(json: bool, directory: Option<&Path>, agents: Option<&str>) {
     if let Some(dir) = directory {
         if std::env::set_current_dir(dir).is_err() {
             eprintln!("tracewise: cannot enter {}", dir.display());
@@ -253,7 +257,7 @@ fn init_anywhere(json: bool, directory: Option<&Path>) {
         eprintln!("tracewise: could not find the project at {}", root.display());
         process::exit(1);
     };
-    cmd_history::repo::run_init(json, &repo_paths, &info);
+    cmd_history::repo::run_init(json, &repo_paths, &info, agents);
 }
 
 fn handle_shell_init(shell: &str, non_interactive: bool) {
@@ -414,7 +418,7 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
         | Commands::Uninstall { .. }
         | Commands::Shims { .. }
         | Commands::Config { .. }
-        | Commands::Init => {
+        | Commands::Init { .. } => {
             unreachable!("handled before repository lookup")
         }
         Commands::GitHooks { action } => cmd_git_hooks::run(json, repo_paths, &action),
