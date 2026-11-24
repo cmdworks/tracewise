@@ -291,7 +291,7 @@ fn change_stats(repo_paths: &RepoPaths, ids: &[String]) -> Vec<serde_json::Value
         .filter_map(|id| {
             let c = db.get_change(id).ok().flatten()?;
             let stats = text(&c.before).zip(text(&c.after)).map(|(b, a)| tracewise_core::minor::stats(&b, &a));
-            Some(serde_json::json!({ "id": c.id, "path": c.path, "op": c.op, "stats": stats }))
+            Some(serde_json::json!({ "id": c.id, "path": c.path, "op": c.op, "actor": { "kind": c.actor.kind, "name": c.actor.name }, "stats": stats }))
         })
         .collect()
 }

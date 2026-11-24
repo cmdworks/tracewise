@@ -16,6 +16,8 @@ mod bulk;
 mod capture_report;
 mod capture_preset;
 mod catch_up;
+mod ide_agents;
+mod mcp;
 mod cli;
 mod cmd_adapters;
 mod cmd_agents;
@@ -52,6 +54,9 @@ fn handle_early_commands(cli: &Cli) -> bool {
     }
     if let Some(Commands::Lsp) = cli.command {
         std::process::exit(lsp::run_lsp());
+    }
+    if let Some(Commands::Mcp { ref agent }) = cli.command {
+        std::process::exit(mcp::run_mcp(agent.clone()));
     }
     if let Some(Commands::Capture { ref action }) = cli.command {
         let env = setup::Env::current();
@@ -427,6 +432,35 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
             AgentAction::Status => {
                 let _ = cmd_agents::handle_agent_status(repo_paths, json);
             }
+            AgentAction::Mcp { name, write } => {
+                let Some(ide) = ide_agents::find(&name) else {
+                    eprintln!("tracewise: unknown editor `{name}`: use cursor, vscode, windsurf, cline, roo, continue or zed");
+                    process::exit(2);
+                };
+                let written = if write {
+                    ide_agents::write_project_files(&repo_paths.work_tree, ide).unwrap_or_else(|e| {
+                        eprintln!("tracewise: {e}");
+                        process::exit(1);
+                    })
+                } else {
+                    Vec::new()
+                };
+                if json {
+                    println!("{}", serde_json::json!({ "editor": ide.name, "agent": ide.agent, "snippet": ide_agents::snippet(ide), "user_config": ide.user_mcp, "project_config": ide.project_mcp, "rules": ide.rules, "written": written }));
+                } else {
+                    println!("{} appears in the history as `{}`.\n", ide.label, ide.agent);
+                    println!("MCP server:\n{}\n", serde_json::to_string_pretty(&ide_agents::snippet(ide)).unwrap_or_default());
+                    match (ide.project_mcp, ide.user_mcp) {
+                        (Some(file), _) => println!("Goes in {file} in this project{}.", if write { " (written)" } else { " (--write does it)" }),
+                        (None, Some(place)) => println!("Goes in {place}; Tracewise does not write files outside the project."),
+                        (None, None) => {}
+                    }
+                    println!("Rules for the agent: {}{}", ide.rules, if write { " (written)" } else { " (--write does it)" });
+                    for line in &written {
+                        println!("  wrote {line}");
+                    }
+                }
+            }
             AgentAction::List => {
                 let _ = cmd_adapters::handle_agent_list(repo_paths, json);
             }
@@ -434,7 +468,7 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
                 let _ = cmd_adapters::handle_agent_check(&file, &payload, json);
             }
         },
-        Commands::Hook { .. } | Commands::Lsp | Commands::Completions { .. } | Commands::Capture { .. } | Commands::Editors { .. } | Commands::Companion | Commands::Proc { .. } | Commands::Strict { .. } => {
+        Commands::Hook { .. } | Commands::Lsp | Commands::Mcp { .. } | Commands::Completions { .. } | Commands::Capture { .. } | Commands::Editors { .. } | Commands::Companion | Commands::Proc { .. } | Commands::Strict { .. } => {
             unreachable!()
         }
     }

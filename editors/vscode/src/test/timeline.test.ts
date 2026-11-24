@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingIdsFor, pendingRows, planLines, rowFor, scopeChoices, statusRows, timelineRows, type LogChange } from "../timeline.ts";
+import { askableChanges, pendingIdsFor, pendingRows, planLines, rowFor, scopeChoices, statusRows, timelineRows, type LogChange } from "../timeline.ts";
 
 const NOW = new Date("2026-11-23T19:10:00Z");
 const change = (id: string, over: Partial<LogChange> = {}): LogChange => ({
@@ -101,4 +101,15 @@ test("the changes of a saved file that nobody explained are found among the pend
   assert.deepEqual(pendingIdsFor(pending, "src/a.rs"), ["OLD", "NEW"]);
   assert.deepEqual(pendingIdsFor(pending, "./src/a.rs", Date.parse("2026-11-24T06:00:00.000Z")), ["NEW"]);
   assert.deepEqual(pendingIdsFor(pending, "src/none.rs"), []);
+});
+
+test("only changes recorded as a person's are asked about; an agent's, or an older program's silence, are handled right", () => {
+  const stats = [
+    { id: "H", actor: { kind: "human" } },
+    { id: "A", actor: { kind: "agent" } },
+    { id: "X", actor: { kind: "ambiguous" } },
+  ];
+  assert.deepEqual(askableChanges(["H", "A", "X"], stats), ["H"]);
+  assert.deepEqual(askableChanges(["H", "A"], undefined), ["H", "A"], "an older tracewise lists no actors: ask, as before");
+  assert.deepEqual(askableChanges(["N"], stats), ["N"], "a change the list does not mention is asked about");
 });

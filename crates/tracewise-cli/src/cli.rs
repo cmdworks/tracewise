@@ -382,6 +382,12 @@ pub enum Commands {
     /// Language server for editors without a Tracewise extension: hover says why a line changed, a save is recorded (talks LSP on stdin and stdout)
     #[command(hide = true)]
     Lsp,
+    /// An MCP server for agents that live in an editor and have no hooks (Cursor, Windsurf, Cline, Roo, Continue, Copilot): `tracewise mcp --agent cline`
+    #[command(hide = true)]
+    Mcp {
+        #[arg(long, help = "The agent's name, as it should appear in the history (default: the client's own name)")]
+        agent: Option<String>,
+    },
     /// Which layers record live (terminal, background watcher) and named presets of them: `capture`, `capture list`, `capture use <name>`
     #[command(visible_alias = "cap")]
     Capture {
@@ -841,6 +847,13 @@ pub enum AgentAction {
         name: String,
         #[arg(long, default_value = "project", help = "Configuration scope (project, user)")]
         scope: String,
+    },
+    /// Connect an agent that lives in an editor and has no hooks (cursor, vscode, windsurf, cline, roo, continue, zed) through `tracewise mcp`
+    Mcp {
+        /// The editor (cursor, vscode, windsurf, cline, roo, continue, zed)
+        name: String,
+        #[arg(long, help = "Write the project's MCP config and rules file (an existing file is merged into, never replaced)")]
+        write: bool,
     },
     /// Status of agent adapters
     Status,

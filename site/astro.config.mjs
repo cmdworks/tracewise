@@ -41,6 +41,7 @@ export default defineConfig({
             { label: "How it works", slug: "docs/how-it-works" },
             { label: "Desktop app", slug: "docs/desktop-app" },
             { label: "Editors", slug: "docs/editors" },
+            { label: "Agents in an editor", slug: "docs/ide-agents" },
           ],
         },
         {

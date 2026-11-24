@@ -151,6 +151,16 @@ export function scopeChoices(plans: Partial<Record<Scope, PlanStep[]>>): ScopeCh
 export function pendingIdsFor(pending: PendingChange[], relPath: string, sinceMs = 0): string[] {
   const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
   return pending
-    .filter((p) => norm(p.path) === norm(relPath) && (!sinceMs || !p.time?.start || Date.parse(p.time.start) >= sinceMs))
+    .filter((p) => p.actor?.kind !== "agent" && norm(p.path) === norm(relPath) && (!sinceMs || !p.time?.start || Date.parse(p.time.start) >= sinceMs))
     .map((p) => p.id);
+}
+
+/**
+ * The changes a save made that are worth asking the person about: those recorded as a person's. A save recorded while an agent's
+ * edit window was open is the agent's or unclear, and the agent gives its own reason, so no question is asked about it.
+ * `stats` is what `tracewise record --json` lists (older programs list no actor: those are asked about, as before).
+ */
+export function askableChanges(ids: string[], stats: { id: string; actor?: { kind?: string } }[] | undefined): string[] {
+  const kinds = new Map((stats ?? []).map((s) => [s.id, s.actor?.kind]));
+  return ids.filter((id) => (kinds.get(id) ?? "human") === "human");
 }

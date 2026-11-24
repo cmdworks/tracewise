@@ -22,6 +22,7 @@ Change ids are the 26-character ids shown by `log` (for example `01M6ZGHB9C46J2S
 | `tracewise companion [--json]` | the API version and features a nesting program checks before it uses Tracewise |
 | `tracewise agent install <name> [--scope project\|user]` | install hooks for `claude`, `codex`, `cursor`, `gemini`, `antigravity` or an adapter file |
 | `tracewise agent uninstall <name> [--scope project\|user]` | remove them |
+| `tracewise agent mcp <editor> [--write]` | connect an agent that lives in an editor and has no hooks (`cursor`, `vscode`, `windsurf`, `cline`, `roo`, `continue`, `zed`), see [agents in an editor](ide-agents.md) |
 | `tracewise agent status` | which agents are connected here |
 | `tracewise agent list` | built-in agents and adapter files |
 | `tracewise jobs [--stop <id>]` | work that agents started in the background; `--stop` ends the attribution of later writes to one |

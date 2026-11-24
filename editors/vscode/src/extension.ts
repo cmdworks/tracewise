@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
 import { ChangesProvider, StatusProvider } from "./views.ts";
 import { HOVER_COMMANDS, hoverCard, marksFor } from "./marks.ts";
-import { pendingIdsFor, pendingRows, planLines, scopeChoices, SCOPES, statusRows, timelineRows, type LogChange, type PendingChange, type Row, type Scope } from "./timeline.ts";
+import { askableChanges, pendingIdsFor, pendingRows, planLines, scopeChoices, SCOPES, statusRows, timelineRows, type LogChange, type PendingChange, type Row, type Scope } from "./timeline.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
 import { actorLabel, groupRuns, isChangeId, type BlameRow } from "./format.ts";
@@ -201,8 +201,11 @@ export function activate(context: vscode.ExtensionContext): void {
         let changes: string[] = [];
         if (r.ok && settings().get<boolean>("askWhySave", true)) {
           const ids = ((r.json as { changes?: unknown })?.changes ?? []) as unknown[];
-          changes = ids.filter((i): i is string => typeof i === "string");
-          if (!changes.length) {
+          changes = askableChanges(
+            ids.filter((i): i is string => typeof i === "string"),
+            (r.json as { stats?: { id: string; actor?: { kind?: string } }[] }).stats,
+          );
+          if (!ids.length) {
             // something else recorded the save first (another window, a read that caught up on the disk): ask about those changes
             const rel = await relativeToProject(file);
             const pending = rel ? await run(["pending"], readOpts(folderOf(file))) : undefined;

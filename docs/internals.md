@@ -13,4 +13,5 @@ These commands are called by programs, not typed by people, so `tracewise --help
 | `tracewise proc …`, `tracewise commands` | the other Tracewise programs | process identity, the recorded command list |
 | `tracewise companion` | a program that nests Tracewise | the API version and features |
 | `tracewise lsp` | an editor | the language server (see [editors](editors.md)) |
+| `tracewise mcp [--agent <name>]` | an editor's agent | the MCP server for agents without hooks (see [agents in an editor](ide-agents.md)) |
 | `tracewise record <paths…>` | an editor extension | records files that were just saved |
