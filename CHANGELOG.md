@@ -7,7 +7,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 - **cli:** steps. `tracewise log` numbers every record of the history (`#9` at the end of each line, `step` in `--json`). `undo --steps N` goes back N steps, `undo --redo --steps N` forward, and `undo --to STEP` jumps so the project is as it was after that step; `--dry-run` lists what would happen. Each undo and redo is a step of its own, so back three and forward three adds six steps. Redo records now say which undo they put back.
 - **vscode:** the Timeline shows step numbers (and "↩ undid #7"), with **Step back**, **Step forward** and a **Go to this step** button on each row, each asking first with the list of what would happen.
-### Added
 - **vscode:** the lines Tracewise has seen change are marked with a coloured bar (agents, people, others), and hovering one shows who, when and why with links to show the change, add a reason or undo it. After a save, reason buttons (Same as last, Bug fix, Refactor, New feature, Type my own…) appear in the status bar and stay until you answer, click ×, or close the file (`tracewise.askWhySeconds` makes them go away by themselves); they never block the editor. A **Tracewise** view in the activity bar has the desktop app's Timeline, Needs a reason and Status.
 
 ## [0.0.1-beta] - 2026-11-23
