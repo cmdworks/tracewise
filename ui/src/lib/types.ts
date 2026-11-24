@@ -54,6 +54,8 @@ export interface ChangeItem {
   why_auto?: boolean;
   session?: string | null;
   git?: { branch?: string; head?: string };
+  /** Its place in the whole history: `tracewise log` numbers every record, an undo or a redo included. */
+  step?: number;
 }
 
 export interface BlameLine {

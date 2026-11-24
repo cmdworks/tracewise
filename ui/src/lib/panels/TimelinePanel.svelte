@@ -211,7 +211,7 @@
                   <span class="actor-name truncate">{act.name}</span>
                   {#if viaEditor(c.source) && c.actor?.kind === "human"}<span class="via text-muted">via {viaEditor(c.source)}</span>{/if}
                 </span>
-                <span class="col-op font-mono text-12" title={c.op}>{opLetter(c.op)}</span>
+                <span class="col-op font-mono text-12" title={c.step ? `${c.op}, step ${c.step}` : c.op}>{opLetter(c.op)}</span>
                 <span class="col-path font-mono text-12 truncate" title={isBaseline ? "Project baseline" : c.old_path ? `${c.old_path} → ${c.path}` : c.path}>
                   {#if isBaseline}<span class="text-muted">(project baseline)</span>{:else}{shortenPathFront(c.path)}{/if}
                 </span>

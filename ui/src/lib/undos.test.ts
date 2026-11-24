@@ -33,3 +33,13 @@ test("an undo that does not name its change is still listed, and the list is cap
   assert.equal(out.length, 20);
   assert.equal(out[0].undid, null);
 });
+
+test("a redo that names its undo marks exactly that undo as redone, even for the same file", () => {
+  const changes = [
+    row("r1", "redo", "a.txt", "2026-01-05", { undoes: ["u1"] }),
+    row("u2", "undo", "a.txt", "2026-01-04", { undoes: ["c2"] }),
+    row("u1", "undo", "a.txt", "2026-01-03", { undoes: ["c1"] }),
+  ];
+  const byId = Object.fromEntries(recentUndos(changes).map((e) => [e.undo.id, e.likelyRedone]));
+  assert.deepEqual(byId, { u2: false, u1: true }, "u2 was not put back, only u1 was");
+});

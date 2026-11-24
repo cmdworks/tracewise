@@ -170,6 +170,13 @@ export class AppState {
   // The person's own actor name, taken from the recorded history instead of a fixed value
   humanActorName = $derived(app.changes.find((c) => c.actor?.kind === "human" && c.actor?.name)?.actor?.name ?? "");
   batchPreview = $state<{ repo: string; actor: string; since: string } | null>(null);
+  // Steps: back, forward or a jump, shown as a list first and run only when confirmed
+  stepTo = $state<string>("");
+  stepLoading = $state<boolean>(false);
+  stepApplying = $state<boolean>(false);
+  /** What the preview was computed for; confirming runs exactly this. */
+  stepPreview = $state<{ repo: string; args: string[]; title: string; plan: { action: string; step: number | null; path: string | null; of_steps?: number[] }[]; note?: string } | null>(null);
+  stepError = $state<string | null>(null);
   // CLI Runner
   customCmd = $state<string>("status --json");
   cmdLoading = $state<boolean>(false);

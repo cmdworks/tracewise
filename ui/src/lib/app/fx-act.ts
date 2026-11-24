@@ -320,3 +320,65 @@ export async function rotateKey() {
 export async function importKey(key: string, current: boolean) {
   return (await shareCall(["share", "key", "import", ...(current ? ["--current"] : []), key.trim()], "Key imported")) !== null;
 }
+
+
+// --- STEPS: back, forward, or a jump to a step number (each undo and redo is a step of its own) ---
+export async function previewSteps(args: string[], title: string) {
+  const repo = app.currentRepo;
+  app.stepLoading = true;
+  app.stepError = null;
+  app.stepPreview = null;
+  try {
+    const res = await invokeTracewise([...args, "--dry-run", "--json"], repo);
+    if (repo !== app.currentRepo) return;
+    if (res.exit_code !== 0) {
+      app.stepError = (res.stderr || `Preview failed (code ${res.exit_code})`).trim();
+      return;
+    }
+    const parsed = JSON.parse(res.stdout);
+    app.stepPreview = { repo, args, title, plan: parsed.plan ?? [], note: parsed.note };
+  } catch (e: any) {
+    app.stepError = e?.toString() ?? "The preview failed";
+  } finally {
+    app.stepLoading = false;
+  }
+}
+
+export const stepBack = () => previewSteps(["undo", "--steps", "1"], "Step back");
+export const stepForward = () => previewSteps(["undo", "--redo", "--steps", "1"], "Step forward");
+export function stepJump() {
+  const n = Number.parseInt(app.stepTo, 10);
+  if (!Number.isInteger(n) || n < 0) {
+    app.stepError = "Type a step number (0 or more).";
+    return Promise.resolve();
+  }
+  return previewSteps(["undo", "--to", String(n)], `Go to step ${n}`);
+}
+
+export async function applySteps() {
+  const preview = app.stepPreview;
+  if (!preview || preview.repo !== app.currentRepo) {
+    app.stepPreview = null;
+    addToast("error", "The preview belongs to another repository; run it again.");
+    return;
+  }
+  app.stepApplying = true;
+  try {
+    const res = await invokeTracewise([...preview.args, "--json"], preview.repo);
+    if (res.exit_code === 0) {
+      addToast("success", `${preview.title}: ${preview.plan.length} step${preview.plan.length === 1 ? "" : "s"} recorded`);
+    } else {
+      addToast("error", (res.stderr || `${preview.title} stopped (code ${res.exit_code})`).trim());
+    }
+    app.stepPreview = null;
+    await fetchTimeline();
+  } catch (e: any) {
+    addToast("error", e?.toString() ?? "The steps could not run");
+  } finally {
+    app.stepApplying = false;
+  }
+}
+
+export function stepLine(a: { action: string; step: number | null; path: string | null }): string {
+  return `${a.action === "redo" ? "put back" : "take back"} ${a.step ? `#${a.step} ` : ""}${a.path ?? ""}`.trim();
+}

@@ -5,6 +5,49 @@
 </script>
 
 <div class="undo-view-container">
+  <div class="card mb-4" aria-labelledby="steps-title">
+    <h2 id="steps-title" class="card-title font-mono">Steps</h2>
+    <p class="section-sub">
+      Every record of the history is a step, and an undo or a redo is a step too: back three and forward three adds six. Nothing is deleted. See what would happen first, then confirm.
+    </p>
+    <div class="steps-controls mt-3">
+      <button type="button" class="btn btn-sm font-mono" onclick={fx.stepBack} disabled={app.stepLoading || app.stepApplying}>
+        <Icon name="undo" size={13} /><span>Step back</span>
+      </button>
+      <button type="button" class="btn btn-sm font-mono" onclick={fx.stepForward} disabled={app.stepLoading || app.stepApplying}>
+        <span>Step forward</span>
+      </button>
+      <form class="steps-jump" onsubmit={(e) => { e.preventDefault(); fx.stepJump(); }}>
+        <label class="form-lbl font-mono" for="step-to">GO TO STEP</label>
+        <input id="step-to" class="steps-input font-mono" inputmode="numeric" placeholder="e.g. 5" bind:value={app.stepTo} />
+        <button type="submit" class="btn btn-sm font-mono" disabled={app.stepLoading || app.stepApplying}>Preview</button>
+      </form>
+    </div>
+    {#if app.stepLoading}<p class="empty-note font-mono mt-3">Working out the steps…</p>{/if}
+    {#if app.stepError}<div class="alert alert-destructive mt-3 font-mono">{app.stepError}</div>{/if}
+    {#if app.stepPreview}
+      <div class="mt-3">
+        <h3 class="card-title font-mono">{app.stepPreview.title}</h3>
+        {#if app.stepPreview.plan.length === 0}
+          <p class="empty-note font-mono">{app.stepPreview.note ?? "Nothing to do."}</p>
+        {:else}
+          <ul class="steps-plan font-mono">
+            {#each app.stepPreview.plan as a}
+              <li>{fx.stepLine(a)}</li>
+            {/each}
+          </ul>
+          <p class="section-sub">Each one is recorded as a step of its own. A conflict is reported when its step runs, and the run stops there. Save or close files with unsaved changes in an editor first.</p>
+          <div class="mt-3">
+            <button type="button" class="btn btn-primary btn-sm font-mono" onclick={fx.applySteps} disabled={app.stepApplying}>
+              {app.stepApplying ? "Working…" : `Confirm ${app.stepPreview.plan.length} step${app.stepPreview.plan.length === 1 ? "" : "s"}`}
+            </button>
+            <button type="button" class="btn btn-sm font-mono" onclick={() => (app.stepPreview = null)} disabled={app.stepApplying}>Cancel</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+
   <div class="card mb-4">
     <h2 class="card-title font-mono">Batch Rollback by Actor & Window</h2>
     <p class="section-sub">Roll back all changes produced by an agent within a timeframe:</p>
@@ -143,6 +186,32 @@
 </div>
 
 <style>
+  .steps-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .steps-jump {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .steps-input {
+    width: 6rem;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border, #d0d3da);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+  }
+  .steps-plan {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    line-height: 1.7;
+  }
   .font-mono {
     font-family: var(--font-mono, "JetBrains Mono", monospace);
   }
