@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
 import { ChangesProvider, StatusProvider } from "./views.ts";
 import { HOVER_COMMANDS, hoverCard, marksFor } from "./marks.ts";
-import { pendingRows, planLines, scopeChoices, SCOPES, statusRows, timelineRows, type LogChange, type PendingChange, type Row, type Scope } from "./timeline.ts";
+import { pendingIdsFor, pendingRows, planLines, scopeChoices, SCOPES, statusRows, timelineRows, type LogChange, type PendingChange, type Row, type Scope } from "./timeline.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
 import { actorLabel, groupRuns, isChangeId, type BlameRow } from "./format.ts";
@@ -152,32 +152,70 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   async function refresh(editor = vscode.window.activeTextEditor): Promise<void> {
+    if (saving.size > 0) return; // a save is waiting to be recorded: reading the history now would record it as nobody's
     await Promise.all([refreshBlame(editor), refreshStatus(editor), refreshViews()]);
   }
 
-  const record = debouncedPerKey(300, (file) => {
+  /** Files saved whose `record` has not run yet. While there are any, nothing else reads the history: a read records what it finds on disk as nobody's, and would take the save away from `record`. */
+  const saving = new Set<string>();
+
+  /** The relative path Tracewise lists for `file` (its project root is what `status` says). */
+  async function relativeToProject(file: string): Promise<string | undefined> {
+    const status = await run(["status"], readOpts(folderOf(file)));
+    const root = status.ok ? (status.json as { repo?: string }).repo : undefined;
+    return root ? path.relative(root, file) : undefined;
+  }
+
+  /** Shows the reason buttons for these changes of `file`; a click stores the reason on each. Nothing waits for it. */
+  function askWhyFor(file: string, changes: string[]): void {
+    output.appendLine(`ask why: ${path.basename(file)}, ${changes.length} change${changes.length === 1 ? "" : "s"}`);
+    prompt.ask(
+      file,
+      path.basename(file),
+      async (why, typed) => {
+        let failed: string | undefined;
+        for (const id of changes) {
+          // a button's label ("Bug fix") is short on purpose: --label skips the length check made for words a person types
+          const n = await run(typed ? ["note", id, why] : ["note", id, why, "--label"], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
+          if (!n.ok) {
+            output.appendLine(`note ${id}: ${n.message}`);
+            failed = n.message;
+          }
+        }
+        if (failed) vscode.window.showWarningMessage(`Tracewise: the reason was not saved: ${failed}`);
+        else vscode.window.setStatusBarMessage("$(check) Tracewise: reason saved", 2000);
+        await refresh();
+      },
+      async () => vscode.window.showInputBox({ prompt: `Tracewise: why did you change ${path.basename(file)}?`, placeHolder: "a short reason (Esc to skip)" }),
+    );
+  }
+
+  const record = debouncedPerKey(150, (file) => {
+    const savedAt = Date.now() - 1000;
     void (async () => {
-      if ((await use(["record"])) !== "ok") return;
-      const r = await run(["record", "--source", "vscode", file], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
-      if (!r.ok && r.reason !== "not-a-project") output.appendLine(`record ${file}: ${r.message}`);
-      await refresh();
-      if (r.ok && settings().get<boolean>("askWhySave", true)) {
-        const ids = ((r.json as { changes?: unknown })?.changes ?? []) as unknown[];
-        const changes = ids.filter((i): i is string => typeof i === "string");
-        if (!changes.length) return;
-        prompt.ask(
-          file,
-          path.basename(file),
-          async (why) => {
-            for (const id of changes) {
-              const n = await run(["note", id, why], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
-              if (!n.ok) output.appendLine(`note ${id}: ${n.message}`);
-            }
-            vscode.window.setStatusBarMessage("$(check) Tracewise: reason saved", 2000);
-            await refresh();
-          },
-          async () => vscode.window.showInputBox({ prompt: `Tracewise: why did you change ${path.basename(file)}?`, placeHolder: "a short reason (Esc to skip)" }),
-        );
+      try {
+        if ((await use(["record"])) !== "ok") return;
+        const r = await run(["record", "--source", "vscode", file], { program: program(), cwd: folderOf(file), timeoutMs: RECORD_TIMEOUT_MS });
+        if (!r.ok && r.reason !== "not-a-project") output.appendLine(`record ${file}: ${r.message}`);
+        saving.delete(file);
+        let changes: string[] = [];
+        if (r.ok && settings().get<boolean>("askWhySave", true)) {
+          const ids = ((r.json as { changes?: unknown })?.changes ?? []) as unknown[];
+          changes = ids.filter((i): i is string => typeof i === "string");
+          if (!changes.length) {
+            // something else recorded the save first (another window, a read that caught up on the disk): ask about those changes
+            const rel = await relativeToProject(file);
+            const pending = rel ? await run(["pending"], readOpts(folderOf(file))) : undefined;
+            if (rel && pending?.ok && Array.isArray(pending.json)) changes = pendingIdsFor(pending.json as PendingChange[], rel, savedAt);
+            output.appendLine(`record ${path.basename(file)}: nothing new; ${changes.length} pending found`);
+          }
+        }
+        // ask first, refresh after: the refresh runs several commands and the buttons should not wait for them
+        if (changes.length) askWhyFor(file, changes);
+        await refresh();
+      } catch (e) {
+        output.appendLine(`record ${file}: ${e instanceof Error ? e.message : String(e)}`);
+        saving.delete(file);
       }
     })();
   });
@@ -402,6 +440,15 @@ export function activate(context: vscode.ExtensionContext): void {
       if (row && projectRoot) await vscode.window.showTextDocument(vscode.Uri.file(path.join(projectRoot, row.path)));
     }),
     vscode.commands.registerCommand("tracewise.dismissReason", () => prompt.dismiss()),
+    vscode.commands.registerCommand("tracewise.askWhyNow", async () => {
+      const file = vscode.window.activeTextEditor?.document.uri.fsPath;
+      if (!file) return;
+      const rel = await relativeToProject(file);
+      const pending = rel ? await run(["pending"], readOpts(folderOf(file))) : undefined;
+      const ids = rel && pending?.ok && Array.isArray(pending.json) ? pendingIdsFor(pending.json as PendingChange[], rel) : [];
+      if (!ids.length) return void vscode.window.showInformationMessage("Tracewise: every change to this file has a reason.");
+      askWhyFor(file, ids);
+    }),
     // the hover over a changed line: who, when, why, and what to do about it
     vscode.languages.registerHoverProvider(
       { scheme: "file" },
@@ -454,8 +501,10 @@ export function activate(context: vscode.ExtensionContext): void {
       if (doc.uri.scheme !== "file") return;
       const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
       const file = pathToRecord(doc.uri.fsPath, folders, settings().get<boolean>("recordSaves", true));
-      if (file) record(file);
-      else void refresh();
+      if (file) {
+        saving.add(file);
+        record(file);
+      } else void refresh();
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("tracewise")) void refresh();

@@ -44,8 +44,8 @@ export class WhyPrompt {
     this.timers = timers;
   }
 
-  /** Shows the buttons for `title` (`key` names the file); `apply` stores a reason, `typeOwn` asks in a box the person opened on purpose. */
-  ask(key: string, title: string, apply: (reason: string) => Promise<void> | void, typeOwn: () => Promise<string | undefined>): void {
+  /** Shows the buttons for `title` (`key` names the file); `apply` stores a reason (and whether the person typed it), `typeOwn` asks in a box the person opened on purpose. */
+  ask(key: string, title: string, apply: (reason: string, typed: boolean) => Promise<void> | void, typeOwn: () => Promise<string | undefined>): void {
     this.cancel();
     this.key = key;
     this.ui.show(title, choicesFor(this.last), (choice) => {
@@ -56,7 +56,8 @@ export class WhyPrompt {
         const reason = choice.custom ? (await typeOwn())?.trim() : choice.reason;
         if (!reason) return;
         this.last = reason;
-        await apply(reason);
+        // `typed` is true for words the person wrote: those are checked for being too short or generic; a button's label is not
+        await apply(reason, Boolean(choice.custom));
       })();
     });
     const seconds = this.seconds();

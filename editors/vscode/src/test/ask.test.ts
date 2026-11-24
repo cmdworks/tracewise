@@ -124,3 +124,20 @@ test("at zero seconds the buttons stay until answered, dismissed, or the file is
   await flush();
   assert.equal(log.at(-1), "hide");
 });
+
+test("apply is told whether the reason was typed or came from a button", async () => {
+  const { timers } = fakeTimers();
+  const { ui, choose } = fakeUi();
+  const got: [string, boolean][] = [];
+  const prompt = new WhyPrompt(ui, () => 0, timers);
+  prompt.ask("a.ts", "a.ts", (r, typed) => void got.push([r, typed]), async () => "rename the helper");
+  choose("Refactor");
+  await flush();
+  prompt.ask("a.ts", "a.ts", (r, typed) => void got.push([r, typed]), async () => "rename the helper");
+  choose("Type my own");
+  await flush();
+  prompt.ask("a.ts", "a.ts", (r, typed) => void got.push([r, typed]), async () => undefined);
+  choose("Same as last");
+  await flush();
+  assert.deepEqual(got, [["Refactor", false], ["rename the helper", true], ["rename the helper", false]]);
+});

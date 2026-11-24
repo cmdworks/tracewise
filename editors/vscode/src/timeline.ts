@@ -23,6 +23,7 @@ export interface PendingChange {
   id: string;
   path: string;
   actor: Actor;
+  time?: { start: string; end?: string };
 }
 
 export interface Row {
@@ -140,4 +141,16 @@ export function scopeChoices(plans: Partial<Record<Scope, PlanStep[]>>): ScopeCh
     });
   }
   return out;
+}
+
+/**
+ * The changes of one file that still have no reason and were recorded at or after `sinceMs`: what to ask about when something else
+ * (another window, a read of the history that catches up on what changed on disk) recorded the save before `tracewise record` did.
+ * `relPath` is relative to the project, as `pending` lists paths.
+ */
+export function pendingIdsFor(pending: PendingChange[], relPath: string, sinceMs = 0): string[] {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
+  return pending
+    .filter((p) => norm(p.path) === norm(relPath) && (!sinceMs || !p.time?.start || Date.parse(p.time.start) >= sinceMs))
+    .map((p) => p.id);
 }

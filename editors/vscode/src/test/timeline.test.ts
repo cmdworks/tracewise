@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingRows, planLines, rowFor, scopeChoices, statusRows, timelineRows, type LogChange } from "../timeline.ts";
+import { pendingIdsFor, pendingRows, planLines, rowFor, scopeChoices, statusRows, timelineRows, type LogChange } from "../timeline.ts";
 
 const NOW = new Date("2026-11-23T19:10:00Z");
 const change = (id: string, over: Partial<LogChange> = {}): LogChange => ({
@@ -89,4 +89,16 @@ test("scopes that take back different steps are offered, and one that matches a 
   assert.equal(choices[2].steps, 4);
   assert.equal(scopeChoices({ only, dependent, "same-files": sameFiles, after }).length, 4);
   assert.deepEqual(scopeChoices({}), []);
+});
+
+test("the changes of a saved file that nobody explained are found among the pending ones, recent ones only when asked", () => {
+  const actor = { kind: "human", name: "as" };
+  const pending = [
+    { id: "OLD", path: "src/a.rs", actor, time: { start: "2026-11-24T05:00:00.000Z" } },
+    { id: "NEW", path: "src/a.rs", actor, time: { start: "2026-11-24T06:00:05.000Z" } },
+    { id: "OTHER", path: "src/b.rs", actor, time: { start: "2026-11-24T06:00:05.000Z" } },
+  ];
+  assert.deepEqual(pendingIdsFor(pending, "src/a.rs"), ["OLD", "NEW"]);
+  assert.deepEqual(pendingIdsFor(pending, "./src/a.rs", Date.parse("2026-11-24T06:00:00.000Z")), ["NEW"]);
+  assert.deepEqual(pendingIdsFor(pending, "src/none.rs"), []);
 });

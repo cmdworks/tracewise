@@ -161,6 +161,10 @@
         "command": "tracewise.view.goTo",
         "title": "Go to this step",
         "icon": "$(debug-step-back)"
+      },
+      {
+        "command": "tracewise.askWhyNow",
+        "title": "Tracewise: Say why this file changed"
       }
     ],
     "viewsContainers": {
