@@ -42,6 +42,33 @@ pub fn compute_hunks(before: Option<&[u8]>, after: Option<&[u8]>) -> Vec<Hunk> {
     }
 }
 
+/// The lines that really changed between `before` and `after`, with no surrounding context (which `compute_hunks` includes).
+/// `old_start` is the 1-based line the change starts at in `before` (for a pure insertion, the line it goes before) and
+/// `new_start` the line it starts at in `after`. Empty for a file that is binary or large.
+pub fn changed_lines(before: Option<&[u8]>, after: Option<&[u8]>) -> Vec<Hunk> {
+    if before.is_some_and(is_binary_or_large) || after.is_some_and(is_binary_or_large) {
+        return Vec::new();
+    }
+    let count = |b: &[u8]| String::from_utf8_lossy(b).lines().count();
+    match (before, after) {
+        (None, None) => Vec::new(),
+        (None, Some(a)) => vec![Hunk { old_start: 1, old_lines: 0, new_start: 1, new_lines: count(a) }],
+        (Some(b), None) => vec![Hunk { old_start: 1, old_lines: count(b), new_start: 1, new_lines: 0 }],
+        (Some(b), Some(a)) => {
+            let (before_str, after_str) = (String::from_utf8_lossy(b), String::from_utf8_lossy(a));
+            let diff = TextDiff::from_lines(&*before_str, &*after_str);
+            diff.ops()
+                .iter()
+                .filter(|op| !matches!(op.tag(), similar::DiffTag::Equal))
+                .map(|op| {
+                    let (old, new) = (op.old_range(), op.new_range());
+                    Hunk { old_start: old.start + 1, old_lines: old.len(), new_start: new.start + 1, new_lines: new.len() }
+                })
+                .collect()
+        }
+    }
+}
+
 /// Generates unified diff text between `before` and `after`.
 pub fn format_unified_diff(before: Option<&[u8]>, after: Option<&[u8]>, path: &str) -> String {
     if before.is_some_and(is_binary_or_large) || after.is_some_and(is_binary_or_large) {

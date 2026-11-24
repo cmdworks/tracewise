@@ -20,6 +20,7 @@ The extension is a window onto the `tracewise` program; it holds no history itse
 | `tracewise.path` | the program, if it is not on your `PATH`. A machine setting: a project's own `.vscode/settings.json` cannot change it. |
 | `tracewise.recordSaves` | tell Tracewise about every save (default on) |
 | `tracewise.askWhySave` | after a save, show reason buttons in the status bar (Bug fix, Refactor, New feature, your own words); they go away by themselves and block nothing (default on) |
+| `tracewise.undoScope` | how much to take back with a change that later steps may have built on: `ask` (default, only asks when later steps are affected), `only`, `dependent`, `same-files` or `after` |
 | `tracewise.askWhySeconds` | how many seconds those buttons stay; `0` (default) keeps them until you pick one, click the ×, or close the file |
 | `tracewise.blame.enabled` | show the end-of-line labels (default on) |
 

@@ -124,3 +124,75 @@ fn an_agent_cannot_step_back_another_actors_changes_and_the_run_stops_with_nothi
     assert!(out.err.contains("stopped at") && out.err.contains("0 of 2 steps done"), "{}", out.err);
     assert_eq!(files(&repo), [EDITED, EDITED, EDITED]);
 }
+
+/// a.txt has ten lines. Codex: step 1 inserts a line at 5, step 2 edits b.txt, step 3 rewrites that new line, step 4 edits line 9.
+fn scoped() -> (Repo, Vec<String>) {
+    let repo = Repo::uninitialised("");
+    let base: String = (1..=10).map(|i| format!("line {i}\n")).collect();
+    repo.write("a.txt", &base);
+    repo.write("b.txt", "base\n");
+    assert!(repo.me(&["init"]).ok());
+    let mut text: Vec<String> = base.lines().map(String::from).collect();
+    text.insert(4, "inserted".to_string());
+    let one = repo.edit_as("agent:codex:s1", "a.txt", &(text.join("\n") + "\n"));
+    let two = repo.edit_as("agent:codex:s1", "b.txt", "edited\n");
+    text[4] = "inserted and rewritten".to_string();
+    let three = repo.edit_as("agent:codex:s1", "a.txt", &(text.join("\n") + "\n"));
+    text[9] = "line 9 edited".to_string();
+    let four = repo.edit_as("agent:codex:s1", "a.txt", &(text.join("\n") + "\n"));
+    (repo, vec![one, two, three, four])
+}
+
+fn plan_steps(repo: &Repo, id: &str, scope: &str) -> Vec<u64> {
+    let out = repo.me(&["undo", id, "--and", scope, "--dry-run", "--json"]);
+    assert!(out.ok(), "{}", out.err);
+    out.json()["plan"].as_array().unwrap().iter().map(|a| a["step"].as_u64().unwrap()).collect()
+}
+
+#[test]
+fn and_picks_the_steps_to_take_back_with_a_change() {
+    let (repo, ids) = scoped();
+    assert_eq!(plan_steps(&repo, &ids[0], "only"), [1]);
+    assert_eq!(plan_steps(&repo, &ids[0], "dependent"), [3, 1], "step 3 rewrote the line step 1 wrote; step 4 is elsewhere");
+    assert_eq!(plan_steps(&repo, &ids[0], "same-files"), [4, 3, 1], "b.txt's step stays");
+    assert_eq!(plan_steps(&repo, &ids[0], "after"), [4, 3, 2, 1]);
+}
+
+#[test]
+fn taking_back_with_dependent_steps_keeps_the_unrelated_later_edit() {
+    let (repo, ids) = scoped();
+    let out = repo.me(&["undo", &ids[0], "--and", "dependent"]);
+    assert!(out.ok(), "{}\n{}", out.out, out.err);
+    assert!(out.out.contains("2 steps recorded"), "{}", out.out);
+    let a = repo.read("a.txt");
+    assert!(!a.contains("inserted"), "step 1's line and step 3's rewrite are gone: {a}");
+    assert!(a.contains("line 9 edited"), "step 4 stays: {a}");
+    assert_eq!(repo.read("b.txt"), "edited\n", "another file stays");
+}
+
+#[test]
+fn and_after_takes_everything_from_that_step_on_and_steps_forward_puts_it_back() {
+    let (repo, ids) = scoped();
+    let out = repo.me(&["undo", &ids[0], "--and", "after"]);
+    assert!(out.ok(), "{}\n{}", out.out, out.err);
+    assert_eq!(repo.read("b.txt"), "base\n");
+    assert!(!repo.read("a.txt").contains("inserted") && !repo.read("a.txt").contains("line 9 edited"));
+    let back = repo.me(&["undo", "--redo", "--steps", "4"]);
+    assert!(back.ok(), "{}\n{}", back.out, back.err);
+    assert_eq!(repo.read("b.txt"), "edited\n");
+    assert!(repo.read("a.txt").contains("inserted and rewritten") && repo.read("a.txt").contains("line 9 edited"));
+}
+
+#[test]
+fn and_needs_one_change_id_and_a_known_scope() {
+    let (repo, ids) = scoped();
+    let none = repo.me(&["undo", "--and", "after"]);
+    assert!(!none.ok() && none.err.contains("--and goes with one change id"), "{}", none.err);
+    let mixed = repo.me(&["undo", &ids[0], "--and", "after", "--steps", "2"]);
+    assert!(!mixed.ok() && mixed.err.contains("--and goes with one change id"), "{}", mixed.err);
+    let bad = repo.me(&["undo", &ids[0], "--and", "everything"]);
+    assert!(!bad.ok(), "{}", bad.out);
+    let gone = repo.me(&["undo", "01NOTACHANGEIDXXXXXXXXXXXX", "--and", "after"]);
+    assert!(!gone.ok() && gone.err.contains("change not found"), "{}", gone.err);
+    assert_eq!(repo.read("b.txt"), "edited\n", "none of that changed anything");
+}

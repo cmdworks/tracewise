@@ -63,7 +63,19 @@ pub(crate) fn run(json: bool, repo_paths: &RepoPaths, command: Commands) {
             util::require_valid_since(since.as_deref());
             run_diff(json, repo_paths, since, path.map(|p| rel(repo_paths, &p)))
         }
-        Commands::Undo { id, actor, intent, session, command, since, dry_run, strict, redo, steps, to } => {
+        Commands::Undo { id, actor, intent, session, command, since, dry_run, strict, redo, steps, to, and } => {
+            if let Some(scope) = and {
+                let other = actor.is_some() || intent.is_some() || session.is_some() || command.is_some() || since.is_some() || steps.is_some() || to.is_some() || redo || strict;
+                let Some(id) = id.filter(|_| !other) else {
+                    eprintln!("tracewise: --and goes with one change id and nothing else: tracewise undo <change id> --and dependent|same-files|after");
+                    process::exit(2);
+                };
+                let scope = scope.parse::<tracewise_core::steps::Scope>().unwrap_or_else(|e| {
+                    eprintln!("tracewise: {e}");
+                    process::exit(2);
+                });
+                return stepping::run_stepping(json, repo_paths, stepping::Mode::With(id, scope), dry_run);
+            }
             if steps.is_some() || to.is_some() {
                 let other = id.is_some() || actor.is_some() || intent.is_some() || session.is_some() || command.is_some() || since.is_some();
                 if other || (steps.is_some() && to.is_some()) || (to.is_some() && redo) {

@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
 import { ChangesProvider, StatusProvider } from "./views.ts";
 import { HOVER_COMMANDS, hoverCard, marksFor, type MarkKind } from "./marks.ts";
-import { pendingRows, planLines, statusRows, timelineRows, type LogChange, type PendingChange, type Row } from "./timeline.ts";
+import { pendingRows, planLines, scopeChoices, SCOPES, statusRows, timelineRows, type LogChange, type PendingChange, type Row, type Scope } from "./timeline.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
 import { actorLabel, groupRuns, isChangeId, type BlameRow } from "./format.ts";
@@ -311,10 +311,8 @@ export function activate(context: vscode.ExtensionContext): void {
     await refresh();
   }
 
-  async function undoChange(arg: Row | string | undefined): Promise<void> {
-    const id = idOf(arg);
-    const cwd = projectDir();
-    if (!id || !isChangeId(id) || !cwd) return;
+  /** The single-change undo, for a tracewise program too old to take `--and`. */
+  async function legacyUndo(id: string, cwd: string): Promise<void> {
     const opts = readOpts(cwd, RECORD_TIMEOUT_MS);
     // ask first whether it can be undone at all: a change that was hash-only or conflicts is refused here, with the reason
     const preview = await run(["undo", id, "--dry-run"], opts);
@@ -331,6 +329,46 @@ export function activate(context: vscode.ExtensionContext): void {
     const r = await run(["undo", id], opts);
     if (!r.ok) vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
     await refresh();
+  }
+
+  /**
+   * Undoes one change. Later steps may have built on it, so how much to take back along with it is a choice: only it, the later
+   * steps that changed its lines, the later steps to its files, or everything after it. `tracewise.undoScope` fixes the answer;
+   * "ask" (the default) shows the choices that differ, and none at all when nothing later is affected.
+   */
+  async function undoChange(arg: Row | string | undefined): Promise<void> {
+    const id = idOf(arg);
+    const cwd = projectDir();
+    if (!id || !isChangeId(id) || !cwd) return;
+    if ((await use(["steps"])) !== "ok") return legacyUndo(id, cwd);
+    const opts = readOpts(cwd, RECORD_TIMEOUT_MS * 2);
+    const plans: Partial<Record<Scope, { action: string; step?: number | null; path?: string | null }[]>> = {};
+    for (const scope of SCOPES) {
+      const r = await run(["undo", id, "--and", scope, "--dry-run"], opts);
+      if (!r.ok) return void vscode.window.showWarningMessage(`Tracewise cannot undo this change: ${r.message}`);
+      plans[scope] = (r.json as { plan: { action: string; step?: number | null; path?: string | null }[] }).plan;
+    }
+    const choices = scopeChoices(plans);
+    if (!choices.length) return void vscode.window.showInformationMessage("Tracewise: nothing to undo for this change.");
+    const wanted = settings().get<string>("undoScope", "ask");
+    let scope: Scope | undefined = choices.find((c) => c.scope === wanted)?.scope;
+    // a fixed scope whose plan equals a smaller one's was left out (it would do the same): use the largest one that is still offered
+    if (!scope && wanted !== "ask") {
+      const limit = SCOPES.indexOf(wanted as Scope);
+      scope = [...choices].reverse().find((c) => SCOPES.indexOf(c.scope) <= limit)?.scope ?? choices[0].scope;
+    }
+    if (!scope) {
+      if (choices.length === 1) scope = choices[0].scope;
+      else {
+        const picked = await vscode.window.showQuickPick(
+          choices.map((c) => ({ label: c.label, description: `${c.steps} step${c.steps === 1 ? "" : "s"}`, detail: c.detail, scope: c.scope })),
+          { placeHolder: "Later steps may build on this change: how much should be taken back?", title: "Undo" },
+        );
+        scope = picked?.scope;
+      }
+    }
+    if (!scope) return;
+    await moveSteps(["undo", id, "--and", scope], "Undo");
   }
 
   context.subscriptions.push(

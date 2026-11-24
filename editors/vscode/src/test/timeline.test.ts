@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingRows, planLines, rowFor, statusRows, timelineRows, type LogChange } from "../timeline.ts";
+import { pendingRows, planLines, rowFor, scopeChoices, statusRows, timelineRows, type LogChange } from "../timeline.ts";
 
 const NOW = new Date("2026-11-23T19:10:00Z");
 const change = (id: string, over: Partial<LogChange> = {}): LogChange => ({
@@ -69,4 +69,24 @@ test("the confirmation lists what would happen and says when there is more", () 
   const many = Array.from({ length: 11 }, (_, i) => ({ action: "undo", step: i + 1, path: "a.txt" }));
   assert.equal(planLines(many).length, 9);
   assert.equal(planLines(many).at(-1), "… and 3 more");
+});
+
+test("when nothing later is affected there is one way to undo, so no question to ask", () => {
+  const one = [{ action: "undo", step: 3, path: "a.txt" }];
+  const choices = scopeChoices({ only: one, dependent: one, "same-files": one, after: one });
+  assert.deepEqual(choices.map((c) => c.scope), ["only"]);
+  assert.equal(choices[0].label, "Only this step");
+});
+
+test("scopes that take back different steps are offered, and one that matches a smaller scope is not", () => {
+  const only = [{ action: "undo", step: 1, path: "a.txt" }];
+  const dependent = [{ action: "undo", step: 3, path: "a.txt" }, only[0]];
+  const sameFiles = [{ action: "undo", step: 4, path: "a.txt" }, ...dependent];
+  const after = [{ action: "undo", step: 5, path: "b.txt" }, ...sameFiles];
+  const choices = scopeChoices({ only, dependent, "same-files": dependent, after });
+  assert.deepEqual(choices.map((c) => c.scope), ["only", "dependent", "after"], "same-files equals dependent here");
+  assert.match(choices[1].label, /changed its lines \(1 more\)/);
+  assert.equal(choices[2].steps, 4);
+  assert.equal(scopeChoices({ only, dependent, "same-files": sameFiles, after }).length, 4);
+  assert.deepEqual(scopeChoices({}), []);
 });

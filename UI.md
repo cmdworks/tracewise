@@ -40,6 +40,8 @@ Other keys: `j`/`k` or the arrow keys move through changes, `/` searches, `u` un
 
 Undo works on lines, not whole files, and every undo is itself recorded. See [Getting started](docs/getting-started.md#6-go-back).
 
+**Undo one change with later steps.** The undo dialog lists the ways to undo it that differ: only that step, it and the later steps that changed its lines, it and the later steps to the same files, or it and everything after. When nothing later is affected there is nothing to ask. The last choice is remembered.
+
 **Steps.** The top card of the Undo tab goes back and forward through the history a step at a time. Every record is a step (`tracewise log` shows it as `#9`), and an undo or a redo is a step too, so back three and forward three adds six. **Step back**, **Step forward** and **Go to step N** first list what would be undone or put back; **Confirm** runs it, one `undo` per step, and stops at the first conflict with what was done recorded. See [how it works](docs/how-it-works.md#steps-going-back-and-forward-a-step-at-a-time).
 
 ## The menu bar

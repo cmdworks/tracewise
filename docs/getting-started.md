@@ -101,6 +101,7 @@ tracewise undo <change id> --dry-run           # show what would happen
 tracewise undo --redo <undo id>                     # changed your mind
 tracewise undo --steps 3                       # back three steps (each undo is a step too)
 tracewise undo --to 5 --dry-run                # the project as it was after step 5 (`log` numbers the steps)
+tracewise undo <change id> --and dependent     # it, and the later steps that changed its lines (or same-files, after)
 tracewise restore src/app.rs --at <change id>  # put a whole file back as it was
 ```
 

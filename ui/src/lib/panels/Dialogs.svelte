@@ -58,8 +58,27 @@
         </label>
       </div>
 
+      {#if app.undoChoices.length > 1}
+        <fieldset class="scope-box mt-3">
+          <legend class="text-muted text-xs">Later steps may build on this change. How much should be taken back?</legend>
+          {#each app.undoChoices as c (c.scope)}
+            <label class="scope-row">
+              <input type="radio" name="undo-scope" checked={app.undoScope === c.scope} onchange={() => fx.chooseUndoScope(c.scope)} />
+              <span>{c.label}</span>
+            </label>
+          {/each}
+          {#if app.undoScope !== "only"}
+            <ul class="scope-plan text-xs">
+              {#each app.undoChoices.find((c) => c.scope === app.undoScope)?.steps ?? [] as s}
+                <li>take back {s.step ? `#${s.step} ` : ""}{s.path ?? ""}</li>
+              {/each}
+            </ul>
+          {/if}
+        </fieldset>
+      {/if}
+
       <p class="text-muted text-xs mt-3">
-        Tracewise will append an <code>op: "undo"</code> record. You can redo this change at any time.
+        Tracewise will append an <code>op: "undo"</code> record for each step taken back. You can step forward again at any time.
       </p>
     </div>
   {/if}
@@ -72,7 +91,7 @@
       type="button"
       class="btn btn-destructive btn-sm font-mono"
       disabled={app.undoApplying || app.undoDryRunLoading || !app.undoDryRunResult?.success}
-      onclick={fx.applySingleUndo}
+      onclick={app.undoScope === "only" ? fx.applySingleUndo : fx.applyScopedUndo}
     >
       <Icon name="undo" size={13} />
       <span>{app.undoApplying ? "Inverting…" : "Confirm & Invert"}</span>
@@ -119,6 +138,23 @@
 </Modal>
 
 <style>
+  .scope-box {
+    border: 1px solid var(--border, #d0d3da);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .scope-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    cursor: pointer;
+  }
+  .scope-plan {
+    margin: 6px 0 0;
+    padding-left: 22px;
+    line-height: 1.6;
+  }
   .font-mono {
     font-family: var(--font-mono, "JetBrains Mono", monospace);
   }

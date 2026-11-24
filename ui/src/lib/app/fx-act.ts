@@ -1,16 +1,81 @@
 import { invokeTracewise } from "$lib/api";
 import type { AgentStatus, ChangeItem } from "$lib/types";
+import { scopeChoices, startingScope, UNDO_SCOPES, type PlanStep, type UndoScope } from "$lib/undos";
 import { app } from "./state.svelte";
 import { addToast, arm, splitArgs } from "./fx-core";
 import { setArgs, shareInitArgs } from "$lib/settings";
 import { fetchAgents, fetchSettings, fetchShare, fetchBackground, fetchCapture, fetchDaemonStatus, fetchDoctor, fetchLocks, fetchStatus, fetchTimeline } from "./fx-load";
 
 // --- UNDO ACTIONS (M5: Conflict Disables Undo by Default) ---
+const SCOPE_KEY = "tracewise.undoScope";
+function rememberedScope(): string | null {
+  try {
+    return localStorage.getItem(SCOPE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function chooseUndoScope(scope: UndoScope) {
+  app.undoScope = scope;
+  try {
+    localStorage.setItem(SCOPE_KEY, scope);
+  } catch {
+    // the choice still applies to this dialog
+  }
+}
+
 export async function openUndoModal(c: ChangeItem) {
     app.undoTarget = c;
     app.showUndoModal = true;
     app.undoStrictMode = false;
-    await executeSingleDryRun(c.id, false);
+    app.undoChoices = [];
+    app.undoScope = "only";
+    await Promise.all([executeSingleDryRun(c.id, false), loadUndoScopes(c)]);
+  }
+
+/** What each way of undoing this change would take back; only the ones that differ are offered. */
+async function loadUndoScopes(c: ChangeItem) {
+    const repo = app.currentRepo;
+    const plans: Partial<Record<UndoScope, PlanStep[]>> = {};
+    try {
+      for (const scope of UNDO_SCOPES) {
+        const res = await invokeTracewise(["undo", c.id, "--and", scope, "--dry-run", "--json"], repo);
+        if (res.exit_code !== 0) return; // an older tracewise has no --and: the dialog stays as it was
+        plans[scope] = JSON.parse(res.stdout).plan ?? [];
+      }
+    } catch {
+      return;
+    }
+    if (app.undoTarget?.id !== c.id || repo !== app.currentRepo) return;
+    app.undoChoices = scopeChoices(plans);
+    app.undoScope = startingScope(app.undoChoices, rememberedScope());
+  }
+
+/** Confirm with a scope other than "only": the change and the later steps, one undo each, recorded as steps. */
+export async function applyScopedUndo() {
+    const target = app.undoTarget;
+    if (!target) return;
+    const repo = app.currentRepo;
+    app.undoApplying = true;
+    try {
+      const res = await invokeTracewise(["undo", target.id, "--and", app.undoScope, "--json"], repo);
+      if (res.exit_code === 0) {
+        app.showUndoModal = false;
+        if (repo === app.currentRepo) {
+          fetchTimeline();
+          fetchStatus();
+        }
+        const n = JSON.parse(res.stdout).done?.length ?? 0;
+        addToast("success", `Took back ${n} step${n === 1 ? "" : "s"} (each is recorded; Step forward in the Undo tab puts them back)`, "Undo Complete");
+      } else {
+        addToast("error", res.stderr || `Undo failed (code ${res.exit_code})`, "Undo Failed");
+      }
+    } catch (e: any) {
+      addToast("error", e?.toString() || "Undo error");
+    } finally {
+      app.undoApplying = false;
+    }
   }
 
 export async function executeSingleDryRun(id: string, strict: boolean) {

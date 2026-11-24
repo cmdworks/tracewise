@@ -98,3 +98,46 @@ export function planLines(plan: { action: string; step?: number | null; path?: s
   const shown = plan.slice(0, max).map(line);
   return plan.length > max ? [...shown, `… and ${plan.length - max} more`] : shown;
 }
+
+export type Scope = "only" | "dependent" | "same-files" | "after";
+export const SCOPES: Scope[] = ["only", "dependent", "same-files", "after"];
+type PlanStep = { action: string; step?: number | null; path?: string | null };
+
+const SCOPE_LABEL: Record<Scope, string> = {
+  only: "Only this step",
+  dependent: "This step and the later steps that changed its lines",
+  "same-files": "This step and the later steps to the same files",
+  after: "This step and everything after it",
+};
+
+export interface ScopeChoice {
+  scope: Scope;
+  label: string;
+  /** What it would take back, shortened. */
+  detail: string;
+  steps: number;
+}
+
+/**
+ * The ways to undo one change, from the plan each scope gives. A scope that would take back exactly what a smaller one does is
+ * left out, so when nothing later is affected there is one choice and no question to ask.
+ */
+export function scopeChoices(plans: Partial<Record<Scope, PlanStep[]>>): ScopeChoice[] {
+  const out: ScopeChoice[] = [];
+  const seen: string[] = [];
+  for (const scope of SCOPES) {
+    const plan = plans[scope];
+    if (!plan?.length) continue;
+    const key = plan.map((p) => p.step ?? p.path).join(",");
+    if (seen.includes(key)) continue;
+    seen.push(key);
+    const more = plan.length - 1;
+    out.push({
+      scope,
+      label: SCOPE_LABEL[scope] + (more > 0 ? ` (${more} more)` : ""),
+      detail: planLines(plan, 4).join(", "),
+      steps: plan.length,
+    });
+  }
+  return out;
+}

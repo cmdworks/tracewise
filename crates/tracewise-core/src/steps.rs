@@ -6,7 +6,7 @@
 //!
 //! This module is plain data in and out: it decides *which* records to undo or redo; the command line does the file work.
 
-use crate::model::Change;
+use crate::model::{Change, Hunk};
 use std::collections::HashMap;
 
 /// What a step is. A change is what a person, an agent or a script did to a file; an undo and a redo reverse earlier steps.
@@ -26,6 +26,8 @@ pub struct Step {
     pub path: String,
     /// The steps this one reverses (an undo's targets; a redo reverses the undo it puts back).
     pub reverses: Vec<String>,
+    /// The line ranges it changed, in the file as it was before and after it.
+    pub hunks: Vec<Hunk>,
     /// Whether this step is in force now: a change that was not taken back, an undo that was not put back again, and so on.
     pub in_force: bool,
 }
@@ -69,7 +71,7 @@ pub fn steps(changes: &[Change]) -> Vec<Step> {
             }
         }
         at.insert(c.id.clone(), i);
-        out.push(Step { n: i + 1, id: c.id.clone(), kind: kind_of(c), path: c.path.clone(), reverses, in_force: true });
+        out.push(Step { n: i + 1, id: c.id.clone(), kind: kind_of(c), path: c.path.clone(), reverses, hunks: c.hunks.clone(), in_force: true });
     }
     out
 }
@@ -114,6 +116,124 @@ pub fn plan_to(steps: &[Step], target: usize) -> Result<Vec<Action>, String> {
     redo.sort();
     actions.extend(redo.into_iter().map(Action::Redo));
     Ok(actions)
+}
+
+/// How much to take back along with one step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Only that step: its lines, with a merge against what the file is now.
+    Only,
+    /// That step and the later steps that changed lines it wrote (or lines those wrote, and so on).
+    Dependent,
+    /// That step and every later step to the same files.
+    SameFiles,
+    /// That step and every step after it.
+    After,
+}
+
+impl std::str::FromStr for Scope {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "only" => Ok(Scope::Only),
+            "dependent" => Ok(Scope::Dependent),
+            "same-files" => Ok(Scope::SameFiles),
+            "after" => Ok(Scope::After),
+            other => Err(format!("unknown scope `{other}`: use only, dependent, same-files or after")),
+        }
+    }
+}
+
+impl Scope {
+    pub fn name(self) -> &'static str {
+        match self {
+            Scope::Only => "only",
+            Scope::Dependent => "dependent",
+            Scope::SameFiles => "same-files",
+            Scope::After => "after",
+        }
+    }
+}
+
+/// Whether any of `later`'s hunks changes lines of `written` (1-based, inclusive, in the file as `later` found it); then `written`
+/// is brought up to date: lines after a hunk move by what it added or removed, and the lines a dependent hunk wrote join it.
+fn follow(written: &mut Vec<(usize, usize)>, later: &Step) -> bool {
+    let mut hunks: Vec<&Hunk> = later.hunks.iter().collect();
+    hunks.sort_by_key(|h| h.old_start);
+    // a hunk that removes or rewrites lines touches the ones it covers; a pure insertion touches a range it lands inside
+    let touched = hunks.iter().any(|h| {
+        written.iter().any(|&(s, e)| {
+            if h.old_lines == 0 {
+                s < h.old_start && h.old_start <= e
+            } else {
+                s <= h.old_start + h.old_lines - 1 && h.old_start <= e
+            }
+        })
+    });
+    // bring the ranges up to date: walk the hunks from the last, so earlier positions stay valid
+    for h in hunks.iter().rev() {
+        let delta = h.new_lines as isize - h.old_lines as isize;
+        let end = h.old_start + h.old_lines; // the first line after the old hunk
+        let shift = |n: usize| (n as isize + delta).max(1) as usize;
+        let mut next = Vec::with_capacity(written.len() + 1);
+        for &(s, e) in written.iter() {
+            if e < h.old_start {
+                next.push((s, e));
+            } else if s >= end {
+                next.push((shift(s), shift(e)));
+            } else {
+                // the hunk lands on this range: what survives before it stays, what survives after it moves
+                if s < h.old_start {
+                    next.push((s, h.old_start - 1));
+                }
+                if e >= end {
+                    next.push((shift(end), shift(e)));
+                }
+            }
+        }
+        *written = next;
+    }
+    if touched {
+        for h in &hunks {
+            if h.new_lines > 0 {
+                written.push((h.new_start, h.new_start + h.new_lines - 1));
+            }
+        }
+    }
+    touched
+}
+
+/// The undos that take back step `n` together with what `scope` asks for, newest first (the order they must run in).
+/// `Err` says why it cannot be planned: no such step, not a change, or already taken back.
+pub fn plan_from(steps: &[Step], n: usize, scope: Scope) -> Result<Vec<Action>, String> {
+    let Some(target) = steps.iter().find(|s| s.n == n) else {
+        return Err(format!("there is no step {n}: the history has {} steps", steps.len()));
+    };
+    if target.kind != Kind::Change {
+        return Err(format!("step {n} is an {}, not a change; undo the change it reversed, or redo it", if target.kind == Kind::Undo { "undo" } else { "redo" }));
+    }
+    if !target.in_force {
+        return Err(format!("step {n} is already taken back"));
+    }
+    let later = steps.iter().filter(|s| s.n > n && s.kind == Kind::Change && s.in_force);
+    let mut picked: Vec<&Step> = vec![target];
+    match scope {
+        Scope::Only => {}
+        Scope::After => picked.extend(later),
+        Scope::SameFiles => picked.extend(later.filter(|s| s.path == target.path)),
+        Scope::Dependent => {
+            // follow what step n wrote through the later changes to its file
+            let mut written: Vec<(usize, usize)> =
+                target.hunks.iter().filter(|h| h.new_lines > 0).map(|h| (h.new_start, h.new_start + h.new_lines - 1)).collect();
+            for s in later.filter(|s| s.path == target.path) {
+                if follow(&mut written, s) {
+                    picked.push(s);
+                }
+            }
+        }
+    }
+    picked.sort_by(|a, b| b.n.cmp(&a.n));
+    Ok(picked.into_iter().map(|s| Action::Undo(s.id.clone())).collect())
 }
 
 #[cfg(test)]
@@ -278,6 +398,88 @@ mod tests {
             let taken = before.len() - live(&h).len();
             { let p = plan_forward(&steps(&h), taken); apply(&mut h, &p); }
             assert_eq!(live(&h), before, "{taken} back then {taken} forward");
+        }
+    }
+
+    fn edit(id: &str, path: &str, hunks: &[(usize, usize, usize, usize)]) -> Change {
+        let mut c = change(id, "modify", &[]);
+        c.path = path.to_string();
+        c.hunks = hunks.iter().map(|&(os, ol, ns, nl)| Hunk { old_start: os, old_lines: ol, new_start: ns, new_lines: nl }).collect();
+        c
+    }
+
+    fn ids(plan: Vec<Action>) -> Vec<String> {
+        plan.into_iter().map(|a| match a { Action::Undo(i) | Action::Redo(i) => i }).collect()
+    }
+
+    /// step 1 writes a.txt lines 3-4; step 2 edits b.txt; step 3 edits a.txt line 4 (inside step 1's lines); step 4 edits a.txt line 20
+    fn scoped() -> Vec<Step> {
+        steps(&[
+            edit("S0001", "a.txt", &[(3, 0, 3, 2)]),
+            edit("S0002", "b.txt", &[(1, 1, 1, 1)]),
+            edit("S0003", "a.txt", &[(4, 1, 4, 1)]),
+            edit("S0004", "a.txt", &[(20, 1, 20, 1)]),
+        ])
+    }
+
+    #[test]
+    fn each_scope_takes_back_its_steps_newest_first() {
+        let s = scoped();
+        assert_eq!(ids(plan_from(&s, 1, Scope::Only).unwrap()), ["S0001"]);
+        assert_eq!(ids(plan_from(&s, 1, Scope::After).unwrap()), ["S0004", "S0003", "S0002", "S0001"]);
+        assert_eq!(ids(plan_from(&s, 1, Scope::SameFiles).unwrap()), ["S0004", "S0003", "S0001"], "b.txt's step stays");
+        assert_eq!(ids(plan_from(&s, 1, Scope::Dependent).unwrap()), ["S0003", "S0001"], "only the later step that changed its lines");
+    }
+
+    #[test]
+    fn dependence_follows_lines_as_they_move_and_through_chains() {
+        // step 1 writes lines 5-6; step 2 inserts 3 lines at the top (they shift to 8-9); step 3 edits line 8, which is step 1's
+        let s = steps(&[
+            edit("S0001", "a.txt", &[(5, 0, 5, 2)]),
+            edit("S0002", "a.txt", &[(1, 0, 1, 3)]),
+            edit("S0003", "a.txt", &[(8, 1, 8, 1)]),
+        ]);
+        assert_eq!(ids(plan_from(&s, 1, Scope::Dependent).unwrap()), ["S0003", "S0001"], "the insertion above did not touch it, the edit did");
+        // a change that edits what a dependent change wrote depends on step 1 too
+        let chain = steps(&[
+            edit("S0001", "a.txt", &[(5, 0, 5, 2)]),
+            edit("S0002", "a.txt", &[(5, 1, 5, 3)]),
+            edit("S0003", "a.txt", &[(7, 1, 7, 1)]),
+        ]);
+        assert_eq!(ids(plan_from(&chain, 1, Scope::Dependent).unwrap()), ["S0003", "S0002", "S0001"]);
+    }
+
+    #[test]
+    fn a_later_change_far_from_the_lines_is_not_dependent() {
+        let s = steps(&[edit("S0001", "a.txt", &[(3, 0, 3, 2)]), edit("S0002", "a.txt", &[(40, 1, 40, 1)])]);
+        assert_eq!(ids(plan_from(&s, 1, Scope::Dependent).unwrap()), ["S0001"]);
+    }
+
+    #[test]
+    fn steps_already_taken_back_are_left_out_and_bad_targets_say_why() {
+        let mut h = vec![edit("S0001", "a.txt", &[(1, 0, 1, 1)]), edit("S0002", "a.txt", &[(1, 1, 1, 1)]), edit("S0003", "a.txt", &[(1, 1, 1, 1)])];
+        h.push(change("S0004", "undo", &["S0002"]));
+        let s = steps(&h);
+        assert_eq!(ids(plan_from(&s, 1, Scope::After).unwrap()), ["S0003", "S0001"], "step 2 is already taken back");
+        assert!(plan_from(&s, 2, Scope::Only).unwrap_err().contains("already taken back"));
+        assert!(plan_from(&s, 4, Scope::Only).unwrap_err().contains("not a change"));
+        assert!(plan_from(&s, 9, Scope::Only).unwrap_err().contains("no step 9"));
+        assert_eq!("same-files".parse::<Scope>().unwrap(), Scope::SameFiles);
+        assert!("everything".parse::<Scope>().is_err());
+    }
+
+    #[test]
+    fn taking_back_a_scope_and_putting_it_back_returns_to_the_start() {
+        let mut h = vec![edit("S0001", "a.txt", &[(3, 0, 3, 2)]), edit("S0002", "b.txt", &[(1, 1, 1, 1)]), edit("S0003", "a.txt", &[(4, 1, 4, 1)])];
+        for scope in [Scope::Only, Scope::Dependent, Scope::SameFiles, Scope::After] {
+            let before = live(&h);
+            let plan = plan_from(&steps(&h), 1, scope).unwrap();
+            let taken = plan.len();
+            apply(&mut h, &plan);
+            assert_eq!(live(&h).len(), before.len() - taken, "{scope:?}");
+            let back = plan_forward(&steps(&h), taken);
+            apply(&mut h, &back);
+            assert_eq!(live(&h), before, "{scope:?} and back");
         }
     }
 }

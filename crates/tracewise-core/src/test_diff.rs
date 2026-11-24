@@ -142,3 +142,22 @@ fn undoing_an_overlapped_edit_restores_the_lines_nobody_touched_since() {
     assert_eq!(r.conflicts.len(), 1);
     assert_eq!((r.conflicts[0].line_in_ours, r.conflicts[0].base_range.clone()), (12, 11..15));
 }
+
+#[test]
+fn changed_lines_are_the_lines_that_changed_without_the_surrounding_context() {
+    use crate::diff::changed_lines;
+    let before = b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+    let after = b"1\n2\n3\n4\nfive\n6\n7\n8\n9\n10\n";
+    let h = changed_lines(Some(before), Some(after));
+    assert_eq!(h.len(), 1);
+    assert_eq!((h[0].old_start, h[0].old_lines, h[0].new_start, h[0].new_lines), (5, 1, 5, 1), "one line, not seven");
+    // an insertion goes before a line of the old file; a deletion covers old lines and adds none
+    let inserted = changed_lines(Some(b"a\nb\nc\n"), Some(b"a\nX\nb\nc\n"));
+    assert_eq!((inserted[0].old_start, inserted[0].old_lines, inserted[0].new_start, inserted[0].new_lines), (2, 0, 2, 1));
+    let deleted = changed_lines(Some(b"a\nb\nc\n"), Some(b"a\nc\n"));
+    assert_eq!((deleted[0].old_start, deleted[0].old_lines, deleted[0].new_lines), (2, 1, 0));
+    // a new file, a removed file, and no change at all
+    assert_eq!(changed_lines(None, Some(b"a\nb\n"))[0].new_lines, 2);
+    assert_eq!(changed_lines(Some(b"a\nb\n"), None)[0].old_lines, 2);
+    assert!(changed_lines(Some(b"same\n"), Some(b"same\n")).is_empty());
+}

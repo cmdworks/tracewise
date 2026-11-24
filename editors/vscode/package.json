@@ -67,6 +67,25 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show who changed each line, and why, at the end of the line."
+        },
+        "tracewise.undoScope": {
+          "type": "string",
+          "default": "ask",
+          "enum": [
+            "ask",
+            "only",
+            "dependent",
+            "same-files",
+            "after"
+          ],
+          "enumDescriptions": [
+            "Ask when later steps are affected (nothing is asked when none are)",
+            "Only the step you chose",
+            "The step and the later steps that changed its lines",
+            "The step and every later step to the same files",
+            "The step and every step after it"
+          ],
+          "markdownDescription": "How much to take back when you undo a change that later steps may have built on. `ask` shows the choices; the others decide without asking (you still see what will happen and confirm)."
         }
       }
     },

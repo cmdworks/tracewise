@@ -11,6 +11,8 @@ pub(crate) enum Mode {
     Back(usize),
     Forward(usize),
     To(usize),
+    /// Take back one change together with what the scope asks for (`undo <id> --and after`).
+    With(String, steps::Scope),
 }
 
 pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_run: bool) {
@@ -22,7 +24,20 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
             process::exit(1);
         }
     };
-    let list = steps::steps(&all);
+    let mut list = steps::steps(&all);
+    if matches!(mode, Mode::With(_, steps::Scope::Dependent)) {
+        // which lines a change really touched: the recorded hunks carry three lines of context, which would make every
+        // change near another look dependent on it. Work them out again from the saved before and after texts.
+        let blobs = BlobStore::new(&repo_paths.data_dir());
+        let by_id: std::collections::HashMap<&str, &Change> = all.iter().map(|c| (c.id.as_str(), c)).collect();
+        for step in list.iter_mut() {
+            if let Some(c) = by_id.get(step.id.as_str()) {
+                let read = |h: &Option<String>| h.as_deref().and_then(|h| blobs.read(h).ok());
+                let (before, after) = (read(&c.before), read(&c.after));
+                step.hunks = tracewise_core::diff::changed_lines(before.as_deref(), after.as_deref());
+            }
+        }
+    }
     let plan = match &mode {
         Mode::Back(n) => steps::plan_back(&list, *n),
         Mode::Forward(n) => steps::plan_forward(&list, *n),
@@ -33,6 +48,19 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
                 process::exit(1);
             }
         },
+        Mode::With(id, scope) => {
+            let planned = match list.iter().find(|s| &s.id == id) {
+                Some(step) => steps::plan_from(&list, step.n, *scope),
+                None => Err("change not found".to_string()),
+            };
+            match planned {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("tracewise: {e}");
+                    process::exit(1);
+                }
+            }
+        }
     };
     let describe = |a: &Action| -> serde_json::Value {
         let (verb, id) = match a {
@@ -54,6 +82,7 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
             Mode::Back(_) => "nothing to go back: no change is in force",
             Mode::Forward(_) => "nothing to go forward: no undo is waiting",
             Mode::To(_) => "already there",
+            Mode::With(..) => "nothing to take back",
         };
         if json {
             println!("{}", serde_json::json!({ "plan": [], "done": [], "failed": null, "dry_run": dry_run, "note": what }));

@@ -101,6 +101,20 @@ tracewise undo --to 5 --dry-run     # always previewable: lists what would be un
 
 So back three and forward three adds six steps, and the history says exactly what happened. Each step runs as the ordinary `undo` or `undo --redo` of one change: it keeps the same rules (an agent cannot undo a person's change, a conflict is refused with the reason) and the run stops at the first refusal, with what was done recorded and the count said ("2 of 3 steps done"). `--steps` and `--to` take no change id, actor or time window.
 
+### Undoing one step when later steps built on it
+
+You have five steps and want to undo the third, but steps 4 and 5 may have built on it. Taking back only step 3 can then conflict. `--and` says how much to take back along with it:
+
+```bash
+tracewise undo <change id>                      # only this step (the default)
+tracewise undo <change id> --and dependent      # it, and the later steps that changed the lines it wrote
+tracewise undo <change id> --and same-files     # it, and every later step to the same files
+tracewise undo <change id> --and after          # it, and every step after it
+tracewise undo <change id> --and dependent --dry-run   # what each would take back
+```
+
+"Dependent" follows the lines step 3 wrote through the later changes to the file, as they move and as other steps edit them, so a later step in another part of the file stays. Each step taken back is recorded as an undo step of its own, newest first, so the whole thing can be stepped forward again (`undo --redo --steps N`). The editors and the desktop app show the choices that differ, and none when nothing later is affected. In VS Code, `tracewise.undoScope` sets the answer in advance; the desktop app remembers the last choice.
+
 A jump is selective, like undo: it takes back the lines the later changes wrote and keeps what others did on other lines. It is not a snapshot of the whole project at that time. Where Tracewise did not see a change (for example an edit in a terminal under the `agents` capture preset), a jump cannot know about it; the line-by-line merge still protects what is on disk.
 
 ## 7. Locks

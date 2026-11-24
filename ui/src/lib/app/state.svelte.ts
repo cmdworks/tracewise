@@ -1,6 +1,6 @@
 // All of the page's state, as one object: the panels read and write `app`, the modules next to this one act on it.
 import { mergeSearch, searchNote } from "$lib/search";
-import { recentUndos } from "$lib/undos";
+import { recentUndos, type ScopeChoice, type UndoScope } from "$lib/undos";
 import { buildTimelineActorOptions, matchesActorFilter, extractDistinctFiles } from "$lib/actors";
 import type { Notice } from "$lib/protection";
 import type { SettingRow, ShareStatus } from "$lib/settings";
@@ -150,6 +150,9 @@ export class AppState {
   undoDryRunResult = $state<{ success: boolean; message: string } | null>(null);
   undoStrictMode = $state<boolean>(false);
   undoApplying = $state<boolean>(false);
+  // How much to take back with the change (later steps may have built on it): the choices that differ, and the one picked
+  undoChoices = $state<ScopeChoice[]>([]);
+  undoScope = $state<UndoScope>("only");
   batchActor = $state<string>("claude");
   // the three known agents, every other agent that appears in the history (Cursor, ...), and the person
   batchActorOptions = $derived.by(() => {
