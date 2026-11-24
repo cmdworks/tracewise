@@ -22,7 +22,8 @@ The extension is a window onto the `tracewise` program; it holds no history itse
 | `tracewise.askWhySave` | after a save, show reason buttons in the status bar (Bug fix, Refactor, New feature, your own words); they go away by themselves and block nothing (default on) |
 | `tracewise.undoScope` | how much to take back with a change that later steps may have built on: `ask` (default, only asks when later steps are affected), `only`, `dependent`, `same-files` or `after` |
 | `tracewise.askWhySeconds` | how many seconds those buttons stay; `0` (default) keeps them until you pick one, click the ×, or close the file |
-| `tracewise.blame.enabled` | show the end-of-line labels (default on) |
+| `tracewise.blame.enabled` | mark changed lines with a yellowish bar and show who, when and why on hover (default on) |
+| `tracewise.blame.inlineText` | also show who and when at the end of each changed line (default off) |
 
 ## What it runs, and what it never does
 

@@ -66,7 +66,7 @@
         "tracewise.blame.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show who changed each line, and why, at the end of the line."
+          "markdownDescription": "Mark the lines Tracewise has seen change with a yellowish bar; hover one to see who changed it, when and why."
         },
         "tracewise.undoScope": {
           "type": "string",
@@ -86,6 +86,11 @@
             "The step and every step after it"
           ],
           "markdownDescription": "How much to take back when you undo a change that later steps may have built on. `ask` shows the choices; the others decide without asking (you still see what will happen and confirm)."
+        },
+        "tracewise.blame.inlineText": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Also show who and when at the end of each changed line. Off by default: the hover says it."
         }
       }
     },

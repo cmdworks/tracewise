@@ -2,7 +2,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
 import { ChangesProvider, StatusProvider } from "./views.ts";
-import { HOVER_COMMANDS, hoverCard, marksFor, type MarkKind } from "./marks.ts";
+import { HOVER_COMMANDS, hoverCard, marksFor } from "./marks.ts";
 import { pendingRows, planLines, scopeChoices, SCOPES, statusRows, timelineRows, type LogChange, type PendingChange, type Row, type Scope } from "./timeline.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
@@ -24,23 +24,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const decoration = vscode.window.createTextEditorDecorationType({
     after: { margin: "0 0 0 2.5em", color: new vscode.ThemeColor("editorCodeLens.foreground"), fontStyle: "italic" },
   });
-  // a coloured bar and a light wash on the lines Tracewise has seen change: agents orange, people blue, anything else yellow
-  const markColor: Record<MarkKind, string> = { agent: "charts.orange", human: "charts.blue", other: "charts.yellow" };
-  const markDecoration = Object.fromEntries(
-    (Object.keys(markColor) as MarkKind[]).map((kind) => [
-      kind,
-      vscode.window.createTextEditorDecorationType({
-        isWholeLine: true,
-        borderStyle: "solid",
-        borderWidth: "0 0 0 3px",
-        borderColor: new vscode.ThemeColor(markColor[kind]),
-        overviewRulerColor: new vscode.ThemeColor(markColor[kind]),
-        overviewRulerLane: vscode.OverviewRulerLane.Left,
-        backgroundColor: { agent: "rgba(224, 99, 36, 0.08)", human: "rgba(122, 167, 240, 0.08)", other: "rgba(240, 178, 92, 0.08)" }[kind],
-      }),
-    ]),
-  ) as Record<MarkKind, vscode.TextEditorDecorationType>;
-  context.subscriptions.push(output, bar, decoration, ...Object.values(markDecoration));
+  // a yellowish bar and a light wash on the lines Tracewise has seen change: who, when and why show on hover, not in the text
+  const markDecoration = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    borderStyle: "solid",
+    borderWidth: "0 0 0 3px",
+    borderColor: new vscode.ThemeColor("charts.yellow"),
+    overviewRulerColor: new vscode.ThemeColor("charts.yellow"),
+    overviewRulerLane: vscode.OverviewRulerLane.Left,
+    backgroundColor: "rgba(240, 178, 92, 0.07)",
+  });
+  context.subscriptions.push(output, bar, decoration, markDecoration);
 
   // The quick "why?" after a save: a few status bar buttons that go away by themselves. Nothing is modal and nothing waits for it.
   const askItems = Array.from({ length: 7 }, (_, i) => vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000 - i));
@@ -118,7 +112,7 @@ export function activate(context: vscode.ExtensionContext): void {
     for (const editor of vscode.window.visibleTextEditors) {
       if (editor.document.uri.fsPath !== file) continue;
       editor.setDecorations(decoration, []);
-      for (const kind of Object.keys(markDecoration) as MarkKind[]) editor.setDecorations(markDecoration[kind], []);
+      editor.setDecorations(markDecoration, []);
     }
   }
 
@@ -147,13 +141,14 @@ export function activate(context: vscode.ExtensionContext): void {
           renderOptions: { after: { contentText: label.text } },
         };
       });
-    editor.setDecorations(decoration, options);
-    const ranges: Record<MarkKind, vscode.Range[]> = { agent: [], human: [], other: [] };
+    // the text at the end of the line is opt-in; the hover over the marked line says the same, and more
+    editor.setDecorations(decoration, settings().get<boolean>("blame.inlineText", false) ? options : []);
+    const ranges: vscode.Range[] = [];
     for (const mark of marksFor(rows)) {
       if (mark.start >= document.lineCount) continue;
-      ranges[mark.kind].push(new vscode.Range(mark.start, 0, Math.min(mark.end, document.lineCount - 1), 0));
+      ranges.push(new vscode.Range(mark.start, 0, Math.min(mark.end, document.lineCount - 1), 0));
     }
-    for (const kind of Object.keys(ranges) as MarkKind[]) editor.setDecorations(markDecoration[kind], ranges[kind]);
+    editor.setDecorations(markDecoration, ranges);
   }
 
   async function refresh(editor = vscode.window.activeTextEditor): Promise<void> {

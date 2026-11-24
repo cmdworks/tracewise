@@ -4,7 +4,7 @@ Tracewise works from the command line and the desktop app; these add its history
 
 ## VS Code (and Cursor, Windsurf, VSCodium, Antigravity)
 
-The Tracewise extension marks each line Tracewise has seen change with a coloured bar (agents orange, people blue, anything else yellow) and shows **who** changed it, **when** and **why** at the end of the line. Hover a marked line for the full card, with links to **Show change** (its diff), **Add a reason** and **Undo**. It also:
+The Tracewise extension marks each line Tracewise has seen change with a yellowish bar. Hover a marked line to see **who** changed it, **when** and **why**, with links to **Show change** (its diff), **Add a reason** and **Undo**. It also:
 
 - adds a **Tracewise** view to the activity bar, like the desktop app: **Timeline** (every change, newest first, with who and why), **Needs a reason**, and **Status** (project, capture mode, watcher, locks). Each row can show its diff, take a reason, open its file or be undone;
 
@@ -13,7 +13,7 @@ The Tracewise extension marks each line Tracewise has seen change with a coloure
 - shows in the status bar how many changes still have no reason, and lists them;
 - undoes the change behind a line, after a confirmation. Only the lines that change wrote are taken back.
 
-It works from any folder inside a project, not only the one you opened. Settings: `tracewise.path` (the program, if it is not on your `PATH`), `tracewise.recordSaves`, `tracewise.blame.enabled`, `tracewise.askWhySave` (the reason buttons after a save, on by default) and `tracewise.undoScope` (how much to take back with a change that later steps built on: `ask`, `only`, `dependent`, `same-files` or `after`), `tracewise.askWhySeconds` (how long they stay; 0, the default, keeps them until answered, dismissed or the file is closed). Source: `editors/vscode` in the repository. Until it is published to the Marketplace, build the `.vsix` (`pnpm package` there, or download it from the extension's CI run) and install it with `code --install-extension`. In a folder you have not trusted the extension does nothing: it runs a program, and through it git.
+It works from any folder inside a project, not only the one you opened. Settings: `tracewise.path` (the program, if it is not on your `PATH`), `tracewise.recordSaves`, `tracewise.blame.enabled` (the yellowish bar and the hover), `tracewise.blame.inlineText` (also show who and when at the end of the line; off by default), `tracewise.askWhySave` (the reason buttons after a save, on by default) and `tracewise.undoScope` (how much to take back with a change that later steps built on: `ask`, `only`, `dependent`, `same-files` or `after`), `tracewise.askWhySeconds` (how long they stay; 0, the default, keeps them until answered, dismissed or the file is closed). Source: `editors/vscode` in the repository. Until it is published to the Marketplace, build the `.vsix` (`pnpm package` there, or download it from the extension's CI run) and install it with `code --install-extension`. In a folder you have not trusted the extension does nothing: it runs a program, and through it git.
 
 ## Zed
 
