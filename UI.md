@@ -31,7 +31,7 @@ Pick a project (one that `tracewise init` has registered) in the sidebar; the ap
 | Timeline | `1` | Every change, newest first, with a diff inspector; search and filter by actor |
 | Now | `2` | Who is working: agents, pending changes with no reason, locks, background commands |
 | Files | `3` | One file line by line: who wrote each line and why |
-| Undo | `4` | Undoes so far, with redo |
+| Undo | `4` | Steps (back, forward, go to a step number), batch rollback by actor, and the undoes so far, with redo |
 | Projects | `5` | The projects Tracewise watches and the daemon |
 | Health | `6` | The installation check (`tracewise doctor`) |
 | Settings | `7` | Configuration and sharing |
@@ -39,6 +39,8 @@ Pick a project (one that `tracewise init` has registered) in the sidebar; the ap
 Other keys: `j`/`k` or the arrow keys move through changes, `/` searches, `u` undoes the selected change (after a preview), `b` opens its file, `i` toggles the inspector, `r` refreshes, `⌘B` hides the sidebar, `?` lists the keys.
 
 Undo works on lines, not whole files, and every undo is itself recorded. See [Getting started](docs/getting-started.md#6-go-back).
+
+**Steps.** The top card of the Undo tab goes back and forward through the history a step at a time. Every record is a step (`tracewise log` shows it as `#9`), and an undo or a redo is a step too, so back three and forward three adds six. **Step back**, **Step forward** and **Go to step N** first list what would be undone or put back; **Confirm** runs it, one `undo` per step, and stops at the first conflict with what was done recorded. See [how it works](docs/how-it-works.md#steps-going-back-and-forward-a-step-at-a-time).
 
 ## The menu bar
 
