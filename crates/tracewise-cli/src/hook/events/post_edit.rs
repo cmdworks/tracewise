@@ -69,6 +69,17 @@ fn post_edit_specific(
                 }
             }
         }
+        // Something else recorded the file while this agent's window was open (a read of the history that caught up on the disk,
+        // an editor's save): it listed the agent among the candidates and could not tell. The agent now says these are its edits,
+        // so they are its (`likely`: a person could also have touched the file meanwhile), with the reason it declared.
+        if let Ok(ambiguous) = ctx.db.find_ambiguous_changes_since(window_start) {
+            for c in ambiguous.iter().filter(|c| c.path == *path_str && c.candidates.iter().any(|a| a.is_same(ctx.actor))) {
+                let _ = ctx.db.upgrade_change_actor(&c.id, ctx.actor, "likely", "hook");
+                if let Ok(Some(intent)) = ctx.db.find_covering_intent(ctx.agent, Some(ctx.session), path_str) {
+                    let _ = ctx.db.link_intent_to_change(&c.id, &intent.id);
+                }
+            }
+        }
     }
 }
 

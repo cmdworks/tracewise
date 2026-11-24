@@ -387,6 +387,8 @@ pub enum Commands {
     Mcp {
         #[arg(long, help = "The agent's name, as it should appear in the history (default: the client's own name)")]
         agent: Option<String>,
+        #[arg(long, hide = true, default_value_t = 30, help = "Seconds of quiet, with a task open, before its changes are recorded for the agent (0: never)")]
+        settle: u64,
     },
     /// Which layers record live (terminal, background watcher) and named presets of them: `capture`, `capture list`, `capture use <name>`
     #[command(visible_alias = "cap")]

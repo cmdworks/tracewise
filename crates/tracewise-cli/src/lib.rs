@@ -55,8 +55,8 @@ fn handle_early_commands(cli: &Cli) -> bool {
     if let Some(Commands::Lsp) = cli.command {
         std::process::exit(lsp::run_lsp());
     }
-    if let Some(Commands::Mcp { ref agent }) = cli.command {
-        std::process::exit(mcp::run_mcp(agent.clone()));
+    if let Some(Commands::Mcp { ref agent, settle }) = cli.command {
+        std::process::exit(mcp::run_mcp(agent.clone(), settle));
     }
     if let Some(Commands::Capture { ref action }) = cli.command {
         let env = setup::Env::current();

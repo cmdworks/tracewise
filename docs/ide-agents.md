@@ -14,6 +14,8 @@ Claude Code, Codex, Gemini, Antigravity and Cursor have hooks: Tracewise is told
 
 What `before_edit` and `after_edit` record is what a hook would have recorded: the agent's name, `exact`, with its reason. While the window is open, a save that the editor reports is not recorded as yours (it is the agent's or unclear), and the VS Code extension does not ask you why.
 
+An agent that forgets `after_edit` is covered: `before_edit` tells it to call it, and if it never does, the server records the task for the agent after 30 seconds without a call, when the agent starts another task, and when the editor closes the server. If something else recorded those files in the meantime (a read of the history, an editor's save) and could not tell who wrote them, they are claimed for the agent when it reports (or is settled) and get the reason it declared; that attribution is `likely`, not `exact`, because a person could also have touched the file.
+
 ## Connect an editor
 
 ```bash
@@ -37,7 +39,8 @@ The rules file is short on purpose (the agent reads it every turn): it tells the
 
 ## What is exact and what is not
 
-- **Exact:** the agent called `before_edit` and `after_edit`. The change is the agent's, with its reason.
+- **Exact:** the agent called `before_edit` and `after_edit`, and nothing else recorded the files first. The change is the agent's, with its reason.
+- **Likely, claimed:** the same, but something else recorded the files while the task was open. They are the agent's with its reason, marked `likely`.
 - **Likely:** the agent forgot, or the editor has no MCP. The change is recorded from the editor's save or the catch-up scan and may say it is yours. An agent that ignores its rules file cannot be forced to follow it.
 - The agent's name is the one in the config (`--agent`); a client cannot choose another one for a running server.
 

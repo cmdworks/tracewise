@@ -39,14 +39,16 @@ pub(crate) struct Server {
     fixed: bool,
     session: String,
     exe: PathBuf,
+    /// Edit windows opened by `before_edit` that `after_edit` has not closed: the folder and the files of each.
+    open: Vec<(PathBuf, Vec<String>)>,
 }
 
 impl Server {
     pub(crate) fn new(agent: Option<String>, exe: PathBuf) -> Self {
         let session = format!("mcp-{}", &ulid::Ulid::new().to_string()[18..]);
         match agent {
-            Some(a) => Server { agent: clean_agent(&a), fixed: true, session, exe },
-            None => Server { agent: "agent".to_string(), fixed: false, session, exe },
+            Some(a) => Server { agent: clean_agent(&a), fixed: true, session, exe, open: Vec::new() },
+            None => Server { agent: "agent".to_string(), fixed: false, session, exe, open: Vec::new() },
         }
     }
 
@@ -131,17 +133,46 @@ impl Server {
         if why.is_empty() || why.chars().count() > MAX_WHY {
             return Err(format!("why: say in one sentence (up to {MAX_WHY} characters) why these files will change"));
         }
+        // a new task while the last one was never closed: the last one is over
+        self.settle();
         let mut note = vec!["note", "--why", why, "--before"];
         note.extend(files.iter().map(String::as_str));
         self.run(cwd, &note, true)?;
         let answer = self.hook(cwd, "pre-edit", &files)?;
-        Ok(answer.unwrap_or_else(|| "ok".to_string()))
+        self.open.push((cwd.to_path_buf(), files));
+        // the reminder costs a few tokens and is what makes an agent close the task
+        Ok(match answer {
+            Some(notice) => format!("ok. Call after_edit when done.\n{notice}"),
+            None => "ok. Call after_edit when done.".to_string(),
+        })
     }
 
     fn after_edit(&mut self, cwd: &Path, args: &Value) -> Result<String, String> {
         let files = if args.get("files").is_some() { files(args)? } else { Vec::new() };
         self.hook(cwd, "post-edit", &files)?;
+        // what was just recorded is no longer waiting: all of it when no files were named, otherwise those files
+        if files.is_empty() {
+            self.open.clear();
+        } else {
+            for (_, open) in self.open.iter_mut() {
+                open.retain(|f| !files.contains(f));
+            }
+            self.open.retain(|(_, open)| !open.is_empty());
+        }
         Ok(if files.is_empty() { "recorded".to_string() } else { format!("recorded {}", files.join(", ")) })
+    }
+
+    /// Records what an agent that never called `after_edit` did: the files of every open window, as this agent's. It runs when the agent
+    /// has been quiet for a while, when it starts another task, and when the editor closes the server. Without it an agent that forgets
+    /// would leave its changes to be found later and called the person's or unclear.
+    pub(crate) fn settle(&mut self) {
+        for (cwd, files) in std::mem::take(&mut self.open) {
+            let _ = self.hook(&cwd, "post-edit", &files);
+        }
+    }
+
+    pub(crate) fn has_open_windows(&self) -> bool {
+        !self.open.is_empty()
     }
 
     /// Runs one of the hook events for this agent; `Some(text)` is what the hook wants the agent told, an `Err` a refusal.
@@ -341,8 +372,12 @@ pub(crate) fn compact_log(rows: &[Value]) -> String {
     if lines.is_empty() { "no changes recorded yet".to_string() } else { lines.join("\n") }
 }
 
-/// Serves MCP on standard input and output until the editor closes it.
-pub fn run_mcp(agent: Option<String>) -> i32 {
+/// How long an agent may be quiet, with an edit window open, before its changes are recorded for it.
+pub const DEFAULT_SETTLE_SECS: u64 = 30;
+
+/// Serves MCP on standard input and output until the editor closes it. `settle_secs` is how long a task with no call may stay open
+/// before its changes are recorded as the agent's (0: never, until the next task or the end).
+pub fn run_mcp(agent: Option<String>, settle_secs: u64) -> i32 {
     let exe = match std::env::current_exe() {
         Ok(e) => e,
         Err(e) => {
@@ -351,23 +386,49 @@ pub fn run_mcp(agent: Option<String>) -> i32 {
         }
     };
     let mut server = Server::new(agent, exe);
-    let stdin = io::stdin();
-    let mut out = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let answer = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => server.handle(&msg),
-            Err(_) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "parse error" } })),
-        };
-        if let Some(a) = answer {
-            if writeln!(out, "{a}").and_then(|_| out.flush()).is_err() {
-                break;
+    // standard input is read on its own thread, so the loop can notice that the agent has gone quiet
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            match line {
+                Ok(l) => {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
             }
         }
+    });
+    let mut out = io::stdout().lock();
+    let mut last_call = std::time::Instant::now();
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(500)) {
+            Ok(line) => {
+                last_call = std::time::Instant::now();
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let answer = match serde_json::from_str::<Value>(&line) {
+                    Ok(msg) => server.handle(&msg),
+                    Err(_) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "parse error" } })),
+                };
+                last_call = std::time::Instant::now();
+                if let Some(a) = answer {
+                    if writeln!(out, "{a}").and_then(|_| out.flush()).is_err() {
+                        break;
+                    }
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if settle_secs > 0 && server.has_open_windows() && last_call.elapsed() >= std::time::Duration::from_secs(settle_secs) {
+                    server.settle();
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
+    server.settle();
     0
 }
 

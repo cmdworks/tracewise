@@ -135,3 +135,60 @@ fn a_refused_or_bad_call_is_an_error_the_agent_can_read() {
     assert!(err && !text.is_empty(), "{text}");
     mcp.finish();
 }
+
+fn newest(repo: &Repo, path: &str) -> Value {
+    repo.rows(&[]).into_iter().find(|r| r["path"] == path && r["op"] != "baseline").unwrap_or_else(|| panic!("no change for {path}"))
+}
+
+#[test]
+fn an_agent_that_forgets_after_edit_is_settled_when_it_has_been_quiet() {
+    let repo = repo();
+    let mut mcp = Client::start(&repo, &["--agent", "copilot", "--settle", "1"]);
+    mcp.request("initialize", json!({}));
+    let (err, text) = mcp.call("before_edit", json!({ "files": ["new.txt", "a.txt"], "why": "create new.txt and tidy a.txt" }));
+    assert!(!err && text.starts_with("ok. Call after_edit when done."), "{text}");
+    repo.write("new.txt", "hello\n");
+    repo.write("a.txt", "one\ntidied\n");
+    // something reads the history meanwhile (the editor's extension, a person): it records the files as nobody's
+    let log = repo.me(&["log"]);
+    assert!(log.ok(), "{}", log.err);
+    assert_eq!(newest(&repo, "new.txt")["actor"]["kind"], "ambiguous", "{}", newest(&repo, "new.txt"));
+    // the agent never says it is done; after a second of quiet the server does it for the agent
+    std::thread::sleep(std::time::Duration::from_millis(2600));
+    for file in ["new.txt", "a.txt"] {
+        let row = newest(&repo, file);
+        // recorded by something else first and claimed by the agent afterwards: its, but not "exact"
+        assert_eq!((row["actor"]["name"].as_str(), row["confidence"].as_str()), (Some("copilot"), Some("likely")), "{file}: {row}");
+        assert_eq!(row["why"], "create new.txt and tidy a.txt", "{file}");
+    }
+    mcp.finish();
+}
+
+#[test]
+fn closing_the_server_settles_an_open_task() {
+    let repo = repo();
+    let mut mcp = Client::start(&repo, &["--agent", "copilot", "--settle", "0"]);
+    mcp.request("initialize", json!({}));
+    mcp.call("before_edit", json!({ "files": ["a.txt"], "why": "rewrite a.txt completely" }));
+    repo.write("a.txt", "rewritten\n");
+    mcp.finish(); // the editor closes the server without after_edit
+    let row = newest(&repo, "a.txt");
+    assert_eq!((row["actor"]["name"].as_str(), row["why"].as_str()), (Some("copilot"), Some("rewrite a.txt completely")), "{row}");
+}
+
+#[test]
+fn starting_another_task_settles_the_last_one() {
+    let repo = repo();
+    let mut mcp = Client::start(&repo, &["--agent", "copilot", "--settle", "0"]);
+    mcp.request("initialize", json!({}));
+    mcp.call("before_edit", json!({ "files": ["a.txt"], "why": "first task on a.txt" }));
+    repo.write("a.txt", "first\n");
+    mcp.call("before_edit", json!({ "files": ["b.txt"], "why": "second task on b.txt" }));
+    let first = newest(&repo, "a.txt");
+    assert_eq!((first["actor"]["name"].as_str(), first["why"].as_str()), (Some("copilot"), Some("first task on a.txt")), "{first}");
+    repo.write("b.txt", "second\n");
+    mcp.call("after_edit", json!({}));
+    let second = newest(&repo, "b.txt");
+    assert_eq!(second["why"], "second task on b.txt");
+    mcp.finish();
+}
