@@ -12,6 +12,10 @@ export interface LogChange {
   time: { start: string; end: string };
   why: string | null;
   why_auto?: boolean;
+  /** Its place in the whole history (`tracewise log` numbers every step). */
+  step?: number;
+  /** The changes this one reverses, when it is an undo or a redo. */
+  undoes?: string[];
 }
 
 /** One entry of `tracewise pending --json`. */
@@ -31,20 +35,35 @@ export interface Row {
   path: string;
   /** A reason a person or an agent gave, not an automatic one. */
   hasReason: boolean;
+  /** The step number, when the history has one for it. */
+  step?: number;
+  /** An undo or a redo: a marker in the timeline, not a change you can undo or give a reason to. */
+  marker: boolean;
 }
 
-export function rowFor(change: LogChange, now: Date): Row {
+export function rowFor(change: LogChange, now: Date, stepOf: Map<string, number> = new Map()): Row {
   const who = actorLabel(change.actor);
   const when = relativeTime(change.time.end, now);
   const hasReason = Boolean(change.why) && !change.why_auto;
-  const description = [who, when, change.why].filter(Boolean).join(" · ");
-  const tooltip = [`${change.op} ${change.path}`, `by ${who}${when ? `, ${when}` : ""}`, change.why ? `why: ${change.why}${change.why_auto ? " (automatic)" : ""}` : "no reason given", `change ${change.id}`].join("\n");
-  return { id: change.id, label: change.path, description, tooltip, kind: markKind(change.actor), path: change.path, hasReason };
+  const marker = change.op === "undo" || change.op === "redo";
+  // an undo or a redo says which steps it reversed: "↩ undid #7"
+  const targets = (change.undoes ?? []).map((id) => stepOf.get(id)).filter((n): n is number => n !== undefined).map((n) => `#${n}`);
+  const what = marker ? `${change.op === "undo" ? "↩ undid" : "↪ redid"}${targets.length ? ` ${targets.join(", ")}` : ""}` : "";
+  const description = [change.step ? `#${change.step}` : "", who, what, when, marker ? "" : change.why].filter(Boolean).join(" · ");
+  const tooltip = [
+    `${change.step ? `step ${change.step}: ` : ""}${change.op} ${change.path}`,
+    `by ${who}${when ? `, ${when}` : ""}`,
+    marker ? what : change.why ? `why: ${change.why}${change.why_auto ? " (automatic)" : ""}` : "no reason given",
+    `change ${change.id}`,
+  ].join("\n");
+  return { id: change.id, label: change.path, description, tooltip, kind: markKind(change.actor), path: change.path, hasReason, step: change.step, marker };
 }
 
 /** Newest first, as `log` answers them; the baseline (the project before Tracewise) is not a change. */
 export function timelineRows(changes: LogChange[], now: Date, limit = 100): Row[] {
-  return changes.filter((c) => c.op !== "baseline").slice(0, limit).map((c) => rowFor(c, now));
+  const stepOf = new Map<string, number>();
+  for (const c of changes) if (c.step !== undefined) stepOf.set(c.id, c.step);
+  return changes.filter((c) => c.op !== "baseline").slice(0, limit).map((c) => rowFor(c, now, stepOf));
 }
 
 export function pendingRows(pending: PendingChange[]): Row[] {
@@ -56,6 +75,7 @@ export function pendingRows(pending: PendingChange[]): Row[] {
     kind: markKind(p.actor),
     path: p.path,
     hasReason: false,
+    marker: false,
   }));
 }
 
@@ -70,4 +90,11 @@ export function statusRows(status: { repo?: string; changes?: number; daemon?: s
     { label: "Watcher", description: status.daemon ?? "unknown" },
     { label: "Locks", description: String(status.locks ?? 0) },
   ];
+}
+
+/** What `undo --steps`, `--redo --steps` or `--to` would do, as the lines of the confirmation. */
+export function planLines(plan: { action: string; step?: number | null; path?: string | null }[], max = 8): string[] {
+  const line = (a: (typeof plan)[number]) => `${a.action === "redo" ? "put back" : "take back"} ${a.step ? `#${a.step} ` : ""}${a.path ?? ""}`.trim();
+  const shown = plan.slice(0, max).map(line);
+  return plan.length > max ? [...shown, `… and ${plan.length - max} more`] : shown;
 }

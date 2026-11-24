@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { WhyPrompt, type Choice, type PromptUi } from "./ask.ts";
 import { ChangesProvider, StatusProvider } from "./views.ts";
 import { HOVER_COMMANDS, hoverCard, marksFor, type MarkKind } from "./marks.ts";
-import { pendingRows, statusRows, timelineRows, type LogChange, type PendingChange, type Row } from "./timeline.ts";
+import { pendingRows, planLines, statusRows, timelineRows, type LogChange, type PendingChange, type Row } from "./timeline.ts";
 import { changeAtLine, labelsFor, tooBig } from "./blame.ts";
 import { check, run, type Result } from "./cli.ts";
 import { actorLabel, groupRuns, isChangeId, type BlameRow } from "./format.ts";
@@ -282,6 +282,35 @@ export function activate(context: vscode.ExtensionContext): void {
     await refresh();
   }
 
+  /**
+   * Moves through the history a step at a time (`undo --steps N`, `--redo --steps N`, `--to STEP`). Shows what would happen first and
+   * asks; every step taken is recorded as a step of its own, so this can itself be gone back through.
+   */
+  async function moveSteps(args: string[], title: string): Promise<void> {
+    const cwd = projectDir();
+    if (!cwd) return;
+    // an older tracewise has no `undo --steps`: say so instead of showing its usage error
+    if ((await use(["steps"])) !== "ok") return void vscode.window.showWarningMessage("Tracewise: stepping through the history needs a newer tracewise program. Update it.");
+    const opts = readOpts(cwd, RECORD_TIMEOUT_MS * 6);
+    const preview = await run([...args, "--dry-run"], opts);
+    if (!preview.ok) return void vscode.window.showWarningMessage(`Tracewise: ${preview.message}`);
+    const plan = preview.json as { plan: { action: string; step?: number | null; path?: string | null }[]; note?: string };
+    if (!plan.plan.length) return void vscode.window.showInformationMessage(`Tracewise: ${plan.note ?? "nothing to do"}`);
+    const lines = planLines(plan.plan);
+    const answer = await vscode.window.showWarningMessage(
+      `${title}: ${plan.plan.length} step${plan.plan.length === 1 ? "" : "s"}`,
+      {
+        modal: true,
+        detail: `${lines.join("\n")}\n\nEach one is recorded as a step of its own, so this can be gone back through too. Files with unsaved changes in an editor are not protected: save or close them first.`,
+      },
+      "Go",
+    );
+    if (answer !== "Go") return;
+    const r = await run(args, opts);
+    if (!r.ok) vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
+    await refresh();
+  }
+
   async function undoChange(arg: Row | string | undefined): Promise<void> {
     const id = idOf(arg);
     const cwd = projectDir();
@@ -325,6 +354,11 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await undoChange(at.row.change);
     }),
+    vscode.commands.registerCommand("tracewise.stepBack", () => moveSteps(["undo", "--steps", "1"], "Step back")),
+    vscode.commands.registerCommand("tracewise.stepForward", () => moveSteps(["undo", "--redo", "--steps", "1"], "Step forward")),
+    vscode.commands.registerCommand("tracewise.view.goTo", (row: Row | undefined) =>
+      row?.step ? moveSteps(["undo", "--to", String(row.step)], `Go back to step ${row.step}`) : undefined,
+    ),
     vscode.commands.registerCommand("tracewise.showChangeById", showChange),
     vscode.commands.registerCommand("tracewise.addReasonTo", addReason),
     vscode.commands.registerCommand("tracewise.undoById", undoChange),

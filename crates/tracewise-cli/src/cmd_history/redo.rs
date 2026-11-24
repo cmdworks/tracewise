@@ -44,7 +44,7 @@ fn redo_by_id(db: &Database, blobs: &BlobStore, repo_paths: &RepoPaths, json: bo
 
     redo_single_change(&undo_change, &ctx, &mut redone_paths, &mut skipped);
 
-    finish_redo(repo_paths, json, redone_paths, skipped, dry_run);
+    finish_redo(repo_paths, json, redone_paths, skipped, dry_run, undo_id);
 }
 
 pub(crate) fn redo_single_change(change: &Change, ctx: &RedoContext, redone_paths: &mut Vec<String>, skipped: &mut Vec<String>) {
@@ -218,7 +218,7 @@ fn redo_text_merge(
     }
 }
 
-fn finish_redo(repo_paths: &RepoPaths, json: bool, redone_paths: Vec<String>, skipped: Vec<String>, dry_run: bool) {
+fn finish_redo(repo_paths: &RepoPaths, json: bool, redone_paths: Vec<String>, skipped: Vec<String>, dry_run: bool, undo_id: &str) {
     if redone_paths.is_empty() && skipped.is_empty() {
         println!("nothing to do");
         return;
@@ -232,6 +232,8 @@ fn finish_redo(repo_paths: &RepoPaths, json: bool, redone_paths: Vec<String>, sk
             actor: Some(get_human_actor()),
             confidence: Some("exact".to_string()),
             op: Some("redo".to_string()),
+            // the redo says which undo it put back, so the steps of the history can tell what is in force
+            undoes: Some(vec![undo_id.to_string()]),
             ..Default::default()
         };
         let _ = scan_specific_paths(&repo_paths.work_tree, &repo_paths.data_dir(), &branch, &head, &scan_opts, &p_bufs);

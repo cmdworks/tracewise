@@ -122,6 +122,21 @@
       {
         "command": "tracewise.dismissReason",
         "title": "Tracewise: Dismiss the reason buttons"
+      },
+      {
+        "command": "tracewise.stepBack",
+        "title": "Tracewise: Step back",
+        "icon": "$(arrow-left)"
+      },
+      {
+        "command": "tracewise.stepForward",
+        "title": "Tracewise: Step forward",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "tracewise.view.goTo",
+        "title": "Go to this step",
+        "icon": "$(debug-step-back)"
       }
     ],
     "viewsContainers": {
@@ -180,23 +195,37 @@
         {
           "command": "tracewise.dismissReason",
           "when": "false"
+        },
+        {
+          "command": "tracewise.view.goTo",
+          "when": "false"
         }
       ],
       "view/title": [
         {
+          "command": "tracewise.stepBack",
+          "when": "view == tracewise.timeline",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tracewise.stepForward",
+          "when": "view == tracewise.timeline",
+          "group": "navigation@2"
+        },
+        {
           "command": "tracewise.view.refresh",
           "when": "view == tracewise.timeline",
-          "group": "navigation"
+          "group": "navigation@3"
         },
         {
           "command": "tracewise.view.refresh",
           "when": "view == tracewise.pending",
-          "group": "navigation"
+          "group": "navigation@3"
         },
         {
           "command": "tracewise.view.refresh",
           "when": "view == tracewise.status",
-          "group": "navigation"
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -214,6 +243,11 @@
           "command": "tracewise.view.undo",
           "when": "viewItem == change",
           "group": "inline@3"
+        },
+        {
+          "command": "tracewise.view.goTo",
+          "when": "viewItem == change || viewItem == marker",
+          "group": "inline@0"
         }
       ]
     }

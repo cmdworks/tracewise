@@ -102,6 +102,8 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
         changes = grouped(changes);
     }
     let hash_only = hash_only_ids(&BlobStore::new(&repo_paths.data_dir()), &changes);
+    // the step number of each change: its place in the whole history, whatever the filter or the limit left out
+    let numbers = db.as_ref().and_then(|d| d.list_changes(None, None).ok()).map(|all| tracewise_core::steps::numbering(&all)).unwrap_or_default();
 
     if json {
         let rows: Vec<serde_json::Value> = changes
@@ -111,6 +113,7 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
                 v["why"] = serde_json::json!(reason_text(db.as_ref(), c));
                 v["why_auto"] = serde_json::json!(reason_is_auto(db.as_ref(), c));
                 v["hash_only"] = serde_json::json!(hash_only.contains(&c.id));
+                v["step"] = serde_json::json!(numbers.get(&c.id));
                 if filter.group {
                     v["group"] = serde_json::json!(group_key(c));
                 }
@@ -152,7 +155,7 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
         }
         let why = reason_text(db.as_ref(), c);
         println!(
-            "{} {} {:<8} {} {}{}{}{}",
+            "{} {} {:<8} {} {}{}{}{}{}",
             c.id,
             c.time.start,
             c.op,
@@ -160,7 +163,9 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
             actor_label_via(&c.actor, &c.confidence, &c.source),
             if hash_only.contains(&c.id) { "  (hash only)" } else { "" },
             why.map(|w| format!("  \"{w}\"")).unwrap_or_default(),
-            db.as_ref().and_then(|db| overlap_note(db, c)).map(|n| format!("  [{n}]")).unwrap_or_default()
+            db.as_ref().and_then(|db| overlap_note(db, c)).map(|n| format!("  [{n}]")).unwrap_or_default(),
+            // at the end of the line, so the id stays the first word for scripts that cut it out
+            numbers.get(&c.id).map(|n| format!("  #{n}")).unwrap_or_default()
         );
     }
 }

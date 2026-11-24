@@ -9,7 +9,7 @@ tracewise companion --json
 ```
 
 ```json
-{ "api": 1, "name": "tracewise", "version": "0.0.1-beta", "features": ["neutral-hook", "locks", "lock-list-json", "notices", "json-contract", "record"] }
+{ "api": 1, "name": "tracewise", "version": "0.0.1-beta", "features": ["neutral-hook", "locks", "lock-list-json", "notices", "json-contract", "record", "steps"] }
 ```
 
 A program that uses Tracewise should not compare version numbers. It checks `features` for the capability it needs (`record` for `tracewise record`, `json-contract` for this page) and tells the person to update when one is missing. `api` changes only for a break in a shape or a command.

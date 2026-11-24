@@ -99,6 +99,8 @@ tracewise undo --actor codex --since 30m       # everything an agent did in the 
 tracewise undo --intent <intent id>            # one whole task
 tracewise undo <change id> --dry-run           # show what would happen
 tracewise undo --redo <undo id>                     # changed your mind
+tracewise undo --steps 3                       # back three steps (each undo is a step too)
+tracewise undo --to 5 --dry-run                # the project as it was after step 5 (`log` numbers the steps)
 tracewise restore src/app.rs --at <change id>  # put a whole file back as it was
 ```
 

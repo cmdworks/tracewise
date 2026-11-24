@@ -20,6 +20,7 @@ pub mod repos;
 pub mod safe_path;
 pub mod scan;
 pub mod share;
+pub mod steps;
 #[cfg(test)]
 mod test_env;
 

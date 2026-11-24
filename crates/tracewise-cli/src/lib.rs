@@ -114,7 +114,7 @@ fn handle_early_commands(cli: &Cli) -> bool {
             "api": hook::neutral::API,
             "name": "tracewise",
             "version": env!("CARGO_PKG_VERSION"),
-            "features": ["neutral-hook", "locks", "lock-list-json", "notices", "json-contract", "record"],
+            "features": ["neutral-hook", "locks", "lock-list-json", "notices", "json-contract", "record", "steps"],
         });
         if cli.json {
             println!("{info}");

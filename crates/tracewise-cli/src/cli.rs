@@ -293,7 +293,7 @@ pub enum Commands {
     },
     /// Undo a specific change or all changes by an actor in a time window
     #[command(
-        after_help = "Examples:\n  tracewise undo <change id>\n  tracewise undo --actor claude --since 1h --dry-run\n  tracewise undo --intent <intent id> --dry-run"
+        after_help = "Examples:\n  tracewise undo <change id>\n  tracewise undo --actor claude --since 1h --dry-run\n  tracewise undo --intent <intent id> --dry-run\n  tracewise undo --steps 3                 # back three steps\n  tracewise undo --redo --steps 2          # forward two\n  tracewise undo --to 5 --dry-run          # the project as it was after step 5"
     )]
     #[command(visible_alias = "u")]
     Undo {
@@ -315,6 +315,10 @@ pub enum Commands {
         strict: bool,
         #[arg(short = 'r', long, help = "Redo: <id> is an undo's change id; put its changes back")]
         redo: bool,
+        #[arg(long, value_name = "N", help = "Go back N steps, one undo recorded per change taken back; with --redo, go forward N steps")]
+        steps: Option<usize>,
+        #[arg(long, value_name = "STEP", help = "Jump so the project is as it was after this step number (`log` shows them); 0 is before every change")]
+        to: Option<usize>,
     },
     /// Restore a file to its state at a change ID or time
     #[command(after_help = "Examples:\n  tracewise restore a.txt --at <change id>")]

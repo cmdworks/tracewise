@@ -54,7 +54,7 @@ export class ChangesProvider extends Provider<Row> {
     item.description = row.description;
     item.tooltip = row.tooltip;
     item.iconPath = ICON[row.kind];
-    item.contextValue = this.context;
+    item.contextValue = row.marker ? "marker" : this.context;
     item.command = { command: "tracewise.showChangeById", title: "Show the change", arguments: [row.id] };
     return item;
   }

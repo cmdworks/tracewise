@@ -88,6 +88,21 @@ Undo works on **lines**. Taking back a change means removing exactly the lines i
 
 Every undo is recorded as a change of its own, and `redo` puts back exactly what an undo removed. `restore` replaces a whole file with its content at any change or time. History is never rewritten.
 
+### Steps: going back and forward a step at a time
+
+Every record of the history, whether a change, an undo or a redo, is a **step**, numbered from 1 in the order it was recorded (`tracewise log` shows `#9` at the end of each line, and `log --json` has a `step` field). Going back never deletes steps; it adds them:
+
+```bash
+tracewise undo --steps 3            # back three steps: one undo recorded per change taken back (3 more steps)
+tracewise undo --redo --steps 2     # forward two: the newest undos are put back first (2 more steps)
+tracewise undo --to 5               # the project as it was after step 5 (undoes later changes, or puts undone ones back)
+tracewise undo --to 5 --dry-run     # always previewable: lists what would be undone or redone
+```
+
+So back three and forward three adds six steps, and the history says exactly what happened. Each step runs as the ordinary `undo` or `undo --redo` of one change: it keeps the same rules (an agent cannot undo a person's change, a conflict is refused with the reason) and the run stops at the first refusal, with what was done recorded and the count said ("2 of 3 steps done"). `--steps` and `--to` take no change id, actor or time window.
+
+A jump is selective, like undo: it takes back the lines the later changes wrote and keeps what others did on other lines. It is not a snapshot of the whole project at that time. Where Tracewise did not see a change (for example an edit in a terminal under the `agents` capture preset), a jump cannot know about it; the line-by-line merge still protects what is on disk.
+
 ## 7. Locks
 
 With the `coordination` [profile](configuration.md#profiles), Tracewise keeps two writers off one file:
