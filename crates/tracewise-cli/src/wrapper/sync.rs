@@ -54,7 +54,7 @@ pub(crate) fn scan_git_changes(
     let data_dir = repo_paths.data_dir();
     let (branch, head_info) = get_git_info(repo_paths);
     let old_head = &pre.old_head;
-    if !is_working_tree_changing_subcmd(subcmd) {
+    if !is_worktree_mutating_git(git_args) {
         Vec::new()
     } else if (subcmd == "checkout" || subcmd == "switch" || subcmd == "reset")
         && !old_head.is_empty()

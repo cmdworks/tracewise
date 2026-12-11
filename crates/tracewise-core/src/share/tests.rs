@@ -176,3 +176,62 @@ fn test_fetch_refuses_an_unapproved_remote_from_another_place() {
     // a companion next to the origin is allowed without approval
     assert!(may_sync_from(&repo, &data, "git@github.com:theasmat/meta.git"));
 }
+
+#[test]
+fn a_long_backlog_is_pushed_in_batches_another_machine_can_import() {
+    use crate::db::Database;
+    use crate::model::{Actor, Change, GitInfo, TimeRange};
+    let tmp = tempfile::tempdir().unwrap();
+    let remote = tmp.path().join("meta.git");
+    assert!(git_cmd().args(["init", "-q", "--bare"]).arg(&remote).output().unwrap().status.success());
+    let url = format!("file://{}", remote.display());
+    let (repo_a, data_a, repo_b, data_b) = ["ra", "da", "rb", "db"].map(|n| tmp.path().join(n)).into();
+    for dir in [&repo_a, &data_a, &repo_b, &data_b] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    for (repo, data) in [(&repo_a, &data_a), (&repo_b, &data_b)] {
+        write_tracewiseconfig(repo, &url, "metadata").unwrap();
+        trust_remote(data, &url).unwrap();
+    }
+
+    // one more than a batch holds: a single batch of it would be refused by `fetch` (100,000 records or 50 MB of text)
+    let total = 20_001;
+    let db = Database::open(&data_a.join("tracewise.db")).unwrap();
+    db.begin_batch().unwrap();
+    for n in 0..total {
+        let at = format!("2026-10-23T10:00:00.{n:06}Z");
+        db.insert_change(&Change {
+            id: format!("id{n:06}"),
+            time: TimeRange { start: at.clone(), end: at },
+            path: format!("f{n}.rs"),
+            op: "modify".into(),
+            old_path: None,
+            hunks: Vec::new(),
+            before: Some(format!("old{n}")),
+            after: Some(format!("new{n}")),
+            actor: Actor::agent("codex", "s1"),
+            candidates: Vec::new(),
+            confidence: "exact".into(),
+            source: "hook".into(),
+            command: None,
+            intent: None,
+            lock_conflict: None,
+            device: "dev-a".into(),
+            git: GitInfo { branch: "main".into(), head: String::new() },
+            prev_hash: None,
+            undoes: None,
+        })
+        .unwrap();
+    }
+    db.commit_batch().unwrap();
+    drop(db);
+
+    let (_, pushed) = push(&repo_a, &data_a).unwrap().unwrap();
+    assert_eq!(pushed, total);
+    assert_eq!(fs::read_dir(data_a.join("batches")).unwrap().count(), 2, "20,000 and 1");
+    assert!(push(&repo_a, &data_a).unwrap().is_none(), "everything is marked pushed");
+
+    assert_eq!(fetch(&repo_b, &data_b).unwrap(), total);
+    let count = Database::open(&data_b.join("tracewise.db")).unwrap().change_heads().unwrap().len();
+    assert_eq!(count, total, "the other machine holds every record");
+}

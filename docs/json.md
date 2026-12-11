@@ -43,7 +43,9 @@ A command that cannot work exits with a non-zero code and prints the reason on s
 
 ## `why <path>:<line>`
 
-`{ "change": { ...one `log` row... }, "history": [ ... ], "intent": ..., "line": 3 }`.
+`{ "change": { ...one `log` row... }, "history": [ ... ], "intent": ..., "line": 3 }`. `history` is the file's records before that change, newest first, at most 20.
+
+A line whose record `tracewise forget` deleted: `{ "line": 3, "change": null, "forgotten": true, "kept_from": { ...the oldest record kept for the file, or null... } }`.
 
 ## `status`
 

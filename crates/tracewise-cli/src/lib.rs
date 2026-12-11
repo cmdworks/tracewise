@@ -13,12 +13,9 @@ use tracewise_git::{get_git_info, walk_baseline_files, RepoPaths};
 use util::*;
 
 mod bulk;
-mod capture_report;
 mod capture_preset;
+mod capture_report;
 mod catch_up;
-mod detect;
-mod ide_agents;
-mod mcp;
 mod cli;
 mod cmd_adapters;
 mod cmd_agents;
@@ -31,10 +28,14 @@ mod cmd_repos;
 mod cmd_share;
 mod cmd_shims;
 mod cmd_strict;
+mod detect;
 mod editors;
+mod extras;
 mod fast_shell;
 mod hook;
+mod ide_agents;
 mod lsp;
+mod mcp;
 pub mod project;
 mod self_heal;
 mod setup;
@@ -48,173 +49,149 @@ mod wrapper;
 pub use cli::*;
 use fast_shell::{fast_shell_begin, fast_shell_end, try_fast_shell};
 
+/// Commands that need no project (or find their own): run here, and `true` when one ran. The rest go to `dispatch_repo_command`.
 fn handle_early_commands(cli: &Cli) -> bool {
-    if let Some(Commands::Hook { ref event, ref from, ref record, neutral }) = cli.command {
-        hook::handle_hook(event, from.as_deref(), record.as_deref(), neutral);
-        return true;
-    }
-    if let Some(Commands::Lsp) = cli.command {
-        std::process::exit(lsp::run_lsp());
-    }
-    if let Some(Commands::Mcp { ref agent, settle }) = cli.command {
-        std::process::exit(mcp::run_mcp(agent.clone(), settle));
-    }
-    if let Some(Commands::Capture { ref action }) = cli.command {
-        let env = setup::Env::current();
-        let (presets, warnings) = capture_preset::load(&env.root.join("presets.toml"));
-        let code = match action {
-            None | Some(CaptureAction::Status) => {
-                capture_preset::print_status(&env, &presets, &warnings, cli.json);
-                0
-            }
-            Some(CaptureAction::List) => {
-                capture_preset::print_list(&env, &presets, &warnings, cli.json);
-                0
-            }
-            Some(CaptureAction::Daemon { action }) => {
-                if !matches!(
-                    action,
-                    DaemonAction::Run | DaemonAction::Start | DaemonAction::Stop | DaemonAction::Status | DaemonAction::Install { .. } | DaemonAction::Uninstall
-                ) {
-                    eprintln!("tracewise: not a watcher command a person runs");
-                    std::process::exit(2);
-                }
-                let here = std::env::current_dir().ok().and_then(|d| RepoPaths::discover(&d));
-                cmd_capture::daemon_global(cli.json, action.clone(), here.as_ref());
-                0
-            }
-            Some(CaptureAction::Sensor { action }) => {
-                cmd_strict::run(cli.json, Commands::Strict { action: action.clone() });
-                0
-            }
-            Some(CaptureAction::Repos) => {
-                cmd_repos::run(cli.json);
-                0
-            }
-            Some(CaptureAction::Use { preset, dry_run, yes }) => {
-                capture_preset::run_use(&env, &presets, preset, *dry_run, *yes, cli.json, setup::live())
-            }
-        };
-        std::process::exit(code);
-    }
-    if let Some(Commands::Editors { ref editor, apply, ref vsix, ref key, ref dir, settings, ref when, after, every, hints, min_chars, min_lines, ref ignore, write, open, .. }) = cli.command {
-        if editor == "vscode" {
-            std::process::exit(editors::run_vscode(apply, vsix.clone()));
+    let here = || std::env::current_dir().ok().and_then(|d| RepoPaths::discover(&d));
+    match &cli.command {
+        Some(Commands::Hook { event, from, record, neutral }) => hook::handle_hook(event, from.as_deref(), record.as_deref(), *neutral),
+        Some(Commands::Lsp) => std::process::exit(lsp::run_lsp()),
+        Some(Commands::Mcp { agent, settle }) => std::process::exit(mcp::run_mcp(agent.clone(), *settle)),
+        Some(Commands::Capture { action }) => std::process::exit(run_capture(cli.json, action.as_ref())),
+        Some(command @ Commands::Editors { .. }) => std::process::exit(run_editors(command)),
+        Some(Commands::Completions { shell }) => {
+            use clap_complete::Shell;
+            let shell = match shell.as_str() {
+                "bash" => Shell::Bash,
+                "zsh" => Shell::Zsh,
+                "fish" => Shell::Fish,
+                "elvish" => Shell::Elvish,
+                _ => Shell::PowerShell,
+            };
+            clap_complete::generate(shell, &mut cli::command(), "tracewise", &mut std::io::stdout());
         }
-        if settings {
-            std::process::exit(editors::run_settings(editors::Settings { when: when.clone(), after, every, hints, min_chars, min_lines, ignore: ignore.clone() }, write, open, dir.clone()));
+        Some(Commands::Companion) => {
+            let info = serde_json::json!({
+                "api": hook::neutral::API,
+                "name": "tracewise",
+                "version": env!("CARGO_PKG_VERSION"),
+                "features": ["neutral-hook", "locks", "lock-list-json", "notices", "json-contract", "record", "steps"],
+            });
+            if cli.json {
+                println!("{info}");
+            } else {
+                println!("tracewise {} (companion api {})", env!("CARGO_PKG_VERSION"), hook::neutral::API);
+            }
         }
-        std::process::exit(editors::run_zed(apply, key, dir.clone()));
-    }
-    if let Some(Commands::Completions { ref shell }) = cli.command {
-        use clap_complete::Shell;
-        let shell = match shell.as_str() {
-            "bash" => Shell::Bash,
-            "zsh" => Shell::Zsh,
-            "fish" => Shell::Fish,
-            "elvish" => Shell::Elvish,
-            _ => Shell::PowerShell,
-        };
-        clap_complete::generate(shell, &mut cli::command(), "tracewise", &mut std::io::stdout());
-        return true;
-    }
-    if let Some(Commands::Companion) = cli.command {
-        let info = serde_json::json!({
-            "api": hook::neutral::API,
-            "name": "tracewise",
-            "version": env!("CARGO_PKG_VERSION"),
-            "features": ["neutral-hook", "locks", "lock-list-json", "notices", "json-contract", "record", "steps"],
-        });
-        if cli.json {
-            println!("{info}");
-        } else {
-            println!("tracewise {} (companion api {})", env!("CARGO_PKG_VERSION"), hook::neutral::API);
-        }
-        return true;
-    }
-
-    match cli.command {
-        Some(Commands::Setup { ref login, no_start, no_shell_rc, strict, ref events, ref profile, ref capture, ref preset }) => {
+        Some(Commands::Setup { login, no_start, no_shell_rc, strict, events, profile, capture, preset, no_editors }) => {
             let login = match login.as_str() {
                 "yes" => setup::Login::Yes,
                 "no" => setup::Login::No,
                 _ => setup::Login::Ask,
             };
-            setup::run_setup(cli.json, login, no_start, no_shell_rc, strict, events, profile, capture, preset.as_deref());
-            return true;
+            setup::run_setup(cli.json, login, *no_start, *no_shell_rc, *strict, events, profile, capture, preset.as_deref(), *no_editors);
         }
         Some(Commands::Uninstall { purge, purge_histories }) => {
-            setup::run_uninstall(cli.json, purge || purge_histories, purge_histories);
-            return true;
+            setup::run_uninstall(cli.json, *purge || *purge_histories, *purge_histories)
         }
-        Some(Commands::Doctor { all: true, .. }) => {
-            setup::run_doctor_all(cli.json);
-            return true;
+        Some(Commands::Doctor { all: true, .. }) => setup::run_doctor_all(cli.json),
+        Some(Commands::Daemon { action }) if is_watcher_command(action) => {
+            cmd_capture::daemon_global(cli.json, action.clone(), here().as_ref())
         }
-        _ => {}
+        Some(Commands::Shell { action: ShellAction::Init { shell, non_interactive } }) => handle_shell_init(shell, *non_interactive),
+        Some(Commands::GitWrapper { action: GitWrapperAction::Install { dir } }) => install_git_wrapper(cli.json, dir),
+        Some(command @ Commands::Strict { .. }) => cmd_strict::run(cli.json, command.clone()),
+        Some(command @ Commands::Shims { .. }) => cmd_shims::run(cli.json, command.clone()),
+        Some(Commands::Config { action }) => {
+            let here = here();
+            let project = here.as_ref().map(|r| r.work_tree.as_path());
+            match action {
+                ConfigAction::Get { key } => cmd_config::get(cli.json, key.clone(), project),
+                ConfigAction::Set { key, value, global } => cmd_config::set(cli.json, key, value, *global, project),
+            }
+        }
+        Some(Commands::Init { agents }) => init_anywhere(cli.json, cli.directory.as_deref(), agents.as_deref()),
+        Some(Commands::Proc { action }) => handle_proc_action(cli.json, action),
+        _ => return false,
     }
+    true
+}
 
-    if let Some(Commands::Daemon { ref action }) = cli.command {
-        if matches!(
-            action,
-            DaemonAction::Run
-                | DaemonAction::Start
-                | DaemonAction::Stop
-                | DaemonAction::Status
-                | DaemonAction::Install { .. }
-                | DaemonAction::Uninstall
-        ) {
+/// The watcher commands a person runs (the rest are for the watcher itself).
+fn is_watcher_command(action: &DaemonAction) -> bool {
+    matches!(
+        action,
+        DaemonAction::Run
+            | DaemonAction::Start
+            | DaemonAction::Stop
+            | DaemonAction::Status
+            | DaemonAction::Install { .. }
+            | DaemonAction::Uninstall
+    )
+}
+
+/// `tracewise capture ...`; returns the exit code.
+fn run_capture(json: bool, action: Option<&CaptureAction>) -> i32 {
+    let env = setup::Env::current();
+    let (presets, warnings) = capture_preset::load(&env.root.join("presets.toml"));
+    match action {
+        None | Some(CaptureAction::Status) => capture_preset::print_status(&env, &presets, &warnings, json),
+        Some(CaptureAction::List) => capture_preset::print_list(&env, &presets, &warnings, json),
+        Some(CaptureAction::Daemon { action }) => {
+            if !is_watcher_command(action) {
+                eprintln!("tracewise: not a watcher command a person runs");
+                return 2;
+            }
             let here = std::env::current_dir().ok().and_then(|d| RepoPaths::discover(&d));
-            cmd_capture::daemon_global(cli.json, action.clone(), here.as_ref());
-            return true;
+            cmd_capture::daemon_global(json, action.clone(), here.as_ref());
+        }
+        Some(CaptureAction::Sensor { action }) => cmd_strict::run(json, Commands::Strict { action: action.clone() }),
+        Some(CaptureAction::Repos) => cmd_repos::run(json),
+        Some(CaptureAction::Use { preset, dry_run, yes }) => {
+            return capture_preset::run_use(&env, &presets, preset, *dry_run, *yes, json, setup::live())
         }
     }
+    0
+}
 
-    if let Some(Commands::Shell { action: ShellAction::Init { ref shell, non_interactive } }) = cli.command {
-        handle_shell_init(shell, non_interactive);
-        return true;
+/// `tracewise editors ...`; returns the exit code.
+fn run_editors(command: &Commands) -> i32 {
+    let Commands::Editors {
+        editor,
+        apply,
+        vsix,
+        key,
+        dir,
+        settings,
+        when,
+        after,
+        every,
+        hints,
+        min_chars,
+        min_lines,
+        ignore,
+        write,
+        open,
+        ..
+    } = command
+    else {
+        return 2;
+    };
+    if editor == "vscode" {
+        return editors::run_vscode(*apply, vsix.clone());
     }
-
-    if let Some(Commands::GitWrapper { action: GitWrapperAction::Install { ref dir } }) = cli.command {
-        install_git_wrapper(cli.json, dir);
-        return true;
+    if *settings {
+        let s = editors::Settings {
+            when: when.clone(),
+            after: *after,
+            every: *every,
+            hints: *hints,
+            min_chars: *min_chars,
+            min_lines: *min_lines,
+            ignore: ignore.clone(),
+        };
+        return editors::run_settings(s, *write, *open, dir.clone());
     }
-
-    if let Some(Commands::Strict { .. }) = cli.command {
-        if let Some(ref command) = cli.command {
-            cmd_strict::run(cli.json, command.clone());
-        }
-        return true;
-    }
-
-    if let Some(Commands::Shims { .. }) = cli.command {
-        if let Some(ref command) = cli.command {
-            cmd_shims::run(cli.json, command.clone());
-        }
-        return true;
-    }
-
-    if let Some(Commands::Config { ref action }) = cli.command {
-        let here = std::env::current_dir().ok().and_then(|d| RepoPaths::discover(&d));
-        let project = here.as_ref().map(|r| r.work_tree.as_path());
-        match action {
-            ConfigAction::Get { key } => cmd_config::get(cli.json, key.clone(), project),
-            ConfigAction::Set { key, value, global } => cmd_config::set(cli.json, key, value, *global, project),
-        }
-        return true;
-    }
-
-    if let Some(Commands::Init { ref agents }) = cli.command {
-        init_anywhere(cli.json, cli.directory.as_deref(), agents.as_deref());
-        return true;
-    }
-
-    if let Some(Commands::Proc { ref action }) = cli.command {
-        handle_proc_action(cli.json, action);
-        return true;
-    }
-
-    false
+    editors::run_zed(*apply, key, dir.clone())
 }
 
 /// `init` needs no existing project: the root is the nearest `.git` or marker above (a linked worktree's main checkout), else the
@@ -377,6 +354,7 @@ fn needs_history(command: &Commands) -> bool {
             | Commands::Doctor { verify: true, .. }
             | Commands::Doctor { gc: true, .. }
             | Commands::Ignore { prune: true, .. }
+            | Commands::Forget { .. }
             | Commands::Pending
             | Commands::Note { .. }
             | Commands::Lock { .. }
@@ -391,6 +369,9 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
     if reads_history(&command) {
         catch_up::catch_up(repo_paths, catch_up::Trigger::Command);
     }
+    if needs_history(&command) {
+        cmd_history::forget::maybe_start_auto_gc(repo_paths);
+    }
     match command {
         Commands::Status { .. }
         | Commands::Log { .. }
@@ -403,7 +384,7 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
         | Commands::Undo { .. }
         | Commands::Restore { .. }
         | Commands::Ignore { .. }
-        => cmd_history::run(json, repo_paths, command),
+        | Commands::Forget { .. } => cmd_history::run(json, repo_paths, command),
         Commands::Daemon { .. } | Commands::Shell { .. } | Commands::CommandHistory | Commands::GitWrapper { .. } => {
             cmd_capture::run(json, repo_paths, command)
         }
@@ -414,11 +395,7 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
         | Commands::Run { .. }
         | Commands::Pending => cmd_reasons::run(json, repo_paths, command),
         Commands::Share { .. } => cmd_share::run(json, repo_paths, command),
-        Commands::Setup { .. }
-        | Commands::Uninstall { .. }
-        | Commands::Shims { .. }
-        | Commands::Config { .. }
-        | Commands::Init { .. } => {
+        Commands::Setup { .. } | Commands::Uninstall { .. } | Commands::Shims { .. } | Commands::Config { .. } | Commands::Init { .. } => {
             unreachable!("handled before repository lookup")
         }
         Commands::GitHooks { action } => cmd_git_hooks::run(json, repo_paths, &action),
@@ -450,12 +427,17 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
                     Vec::new()
                 };
                 if json {
-                    println!("{}", serde_json::json!({ "editor": ide.name, "agent": ide.agent, "snippet": ide_agents::snippet(ide), "user_config": ide.user_mcp, "project_config": ide.project_mcp, "rules": ide.rules, "written": written }));
+                    println!(
+                        "{}",
+                        serde_json::json!({ "editor": ide.name, "agent": ide.agent, "snippet": ide_agents::snippet(ide), "user_config": ide.user_mcp, "project_config": ide.project_mcp, "rules": ide.rules, "written": written })
+                    );
                 } else {
                     println!("{} appears in the history as `{}`.\n", ide.label, ide.agent);
                     println!("MCP server:\n{}\n", serde_json::to_string_pretty(&ide_agents::snippet(ide)).unwrap_or_default());
                     match (ide.project_mcp, ide.user_mcp) {
-                        (Some(file), _) => println!("Goes in {file} in this project{}.", if write { " (written)" } else { " (--write does it)" }),
+                        (Some(file), _) => {
+                            println!("Goes in {file} in this project{}.", if write { " (written)" } else { " (--write does it)" })
+                        }
                         (None, Some(place)) => println!("Goes in {place}; Tracewise does not write files outside the project."),
                         (None, None) => {}
                     }
@@ -472,7 +454,15 @@ fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) 
                 let _ = cmd_adapters::handle_agent_check(&file, &payload, json);
             }
         },
-        Commands::Hook { .. } | Commands::Lsp | Commands::Mcp { .. } | Commands::Completions { .. } | Commands::Capture { .. } | Commands::Editors { .. } | Commands::Companion | Commands::Proc { .. } | Commands::Strict { .. } => {
+        Commands::Hook { .. }
+        | Commands::Lsp
+        | Commands::Mcp { .. }
+        | Commands::Completions { .. }
+        | Commands::Capture { .. }
+        | Commands::Editors { .. }
+        | Commands::Companion
+        | Commands::Proc { .. }
+        | Commands::Strict { .. } => {
             unreachable!()
         }
     }

@@ -9,9 +9,17 @@ mod imp {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
+    /// Written to a temporary file and renamed over `path`: a crash leaves the old file, never an empty one (these hold keys).
     pub fn write(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> io::Result<()> {
-        OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path.as_ref())?.write_all(data.as_ref())?;
-        strip(path.as_ref())
+        let path = path.as_ref();
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        let _ = fs::remove_file(&tmp);
+        let written = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(data.as_ref()));
+        if let Err(e) = written.and_then(|_| fs::rename(&tmp, path)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        strip(path)
     }
 
     pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
@@ -56,7 +64,11 @@ mod imp {
 mod imp {
     use super::*;
     pub fn write(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> io::Result<()> {
-        std::fs::write(path, data)
+        let path = path.as_ref();
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, path)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
     }
     pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
         std::fs::create_dir_all(path)

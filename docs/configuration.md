@@ -128,6 +128,10 @@ level = "full"         # full: every record is on disk before it is reported; no
 
 [retention]
 commands = "30d"       # how long recorded command lines are kept ("off" keeps them all); changes are never pruned
+
+[history]
+keep = "all"           # or e.g. "7d:100,30d:task,180d:last5": merge or thin out older records (see History size)
+gc_above = "off"       # or e.g. "500mb": past that size, `doctor --gc` runs by itself at most once a day
 ```
 
 ## Ignoring files
@@ -146,6 +150,59 @@ tracewise ignore --prune
 ```
 
 `prune` keeps the history verifiable: `tracewise doctor --verify` still passes afterwards.
+
+## History size
+
+Each record is small: who, when, why, which lines. The space goes to the file versions kept so a change can be undone and
+shown as a diff. Tracewise keeps its own copy even of versions git has (`git gc` deletes what no commit reaches); `tracewise doctor --gc` packs them with deltas and
+deletes the versions no record needs any more.
+
+To make the history smaller, **keep only the last steps** of each file, **delete** chosen records, or **merge** them. The
+database (about 1 KB per record) is the larger part once versions are packed: only deleting records shrinks it, merging
+shrinks the versions.
+
+```bash
+tracewise forget --keep-last 5 --dry-run            # each file keeps its newest 5 records
+tracewise forget --keep-last 5 --older-than 7d      # ... and everything from the last week
+tracewise forget --older-than 180d --dry-run        # what deleting would remove, and the size now
+tracewise forget --path 'build/**' --yes            # delete the records of some files
+tracewise forget --actor codex --older-than 30d     # or of an agent, a task (--intent), a session or a command
+tracewise forget --merge task --dry-run             # merge instead: every record stays
+tracewise forget --merge day --older-than 90d --yes
+tracewise forget --merge 100 --older-than 7d        # one version every 100 steps of each file
+tracewise forget --merge 6h --older-than 14d        # one version per file per 6 hours
+```
+
+**Deleting** removes the records for good (`--backup <file>` keeps a copy of the database first). The newest record always
+stays, and `tracewise doctor --verify` still passes: each removed run leaves the fingerprint the next record points at.
+
+**Keeping the last N** deletes, for each file, every record but its newest N (and the file's starting point, which is
+never deleted). The files themselves are not touched. A line last written by a deleted record shows as
+`(older history forgotten)` in `blame`, `why` and the editors: who wrote it and why are gone. The N kept records can
+still be undone and restored, and new edits are recorded as before.
+
+**Merging** keeps every record, with its reason, who made it and when, and the lines it changed. What goes are the file
+versions *inside* a run: records of one file, one after the other, by one actor in one task (or session, day, hour).
+`--merge 100` makes runs of at most 100 steps of the file, so a version stays every 100 steps and you can still go back to
+step 100, 200, 300…. `--merge 6h` (or `2d`, `1w`) uses windows of that length, counted from 1970-01-01 UTC so they fall in the
+same place every time. An
+agent that saved a file 40 times in one task keeps 40 steps in `log`, `blame` and `why`, but only 2 versions: the file before
+the task and after it. Afterwards:
+
+- the whole run can still be undone (`undo --intent <task>` or `--session <id>`) or restored at its first or last step;
+- a step inside it can no longer be undone, restored or shown as a diff on its own: Tracewise says so and what to do instead.
+
+A merge leaves the newest 30 days alone unless `--older-than` says otherwise. With sharing on, records not yet pushed are
+neither deleted nor merged. Agents may look (`--dry-run`) but not forget.
+
+To do this without thinking about it, set a rule and let `doctor --gc` apply it:
+
+```bash
+tracewise config set history.keep "7d:100,30d:task,180d:last5"   # a week: every 100 steps; a month: per task; 180 days: the last 5 per file
+tracewise config set history.gc_above 500mb             # past 500 MB, gc runs by itself, at most once a day
+```
+
+Versions written in the last hour are never deleted (a save may still be writing its record); the next gc gets them.
 
 ## Adding an agent
 

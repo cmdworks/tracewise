@@ -23,6 +23,24 @@ pub fn is_tracewise_protected(raw: &str, work_tree: &Path) -> bool {
     is_protected_in(raw, work_tree, &crate::cmd_agents::home_dir(), &tracewise_core::get_tracewise_home())
 }
 
+/// The path with symlinks resolved as far as it exists; the part that does not exist yet is kept as it is.
+fn resolve(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return rest.iter().rev().fold(real, |p, c| p.join(c));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_owned());
+                at = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
 /// `is_tracewise_protected` with the home folder and the Tracewise home given (an empty `home` adds no user-scope paths).
 pub fn is_protected_in(raw: &str, work_tree: &Path, home: &Path, tracewise_home: &Path) -> bool {
     let p = Path::new(raw);
@@ -37,6 +55,9 @@ pub fn is_protected_in(raw: &str, work_tree: &Path, home: &Path, tracewise_home:
             other => abs.push(other),
         }
     }
+    // symlinks and letter case (a case-insensitive disk opens `.Claude/Settings.json` too) are resolved on both sides
+    let (abs, tracewise_home, home, work_tree) = (resolve(&abs), resolve(tracewise_home), resolve(home), resolve(work_tree));
+    let (tracewise_home, home, work_tree) = (tracewise_home.as_path(), home.as_path(), work_tree.as_path());
     if abs.starts_with(tracewise_home) {
         return true;
     }

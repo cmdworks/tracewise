@@ -9,8 +9,8 @@ pub mod diff;
 pub mod identity;
 pub mod ignore_rules;
 pub mod linemap;
-pub mod minor;
 pub mod lines;
+pub mod minor;
 pub mod model;
 pub mod predict;
 pub mod profile;
@@ -39,6 +39,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Returns the global TRACEWISE_HOME path (defaults to ~/.tracewise).
+/// Once per project: gives Tracewise its own copy of the versions that only git holds, before `git gc` deletes them.
+pub fn rescue_versions(data_dir: &std::path::Path, db: &db::Database) -> std::io::Result<usize> {
+    let done = data_dir.join("objects").join(".own_copies");
+    if done.exists() {
+        return Ok(0);
+    }
+    let needed = db.needed_versions().map_err(|e| std::io::Error::other(e.to_string()))?;
+    let copied = blob::BlobStore::new(data_dir).copy_from_git(&needed)?;
+    tracewise_platform::private::write(done, b"done\n")?;
+    Ok(copied)
+}
+
 pub fn get_tracewise_home() -> PathBuf {
     tracewise_platform::paths::tracewise_home_dir()
 }

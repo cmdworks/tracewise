@@ -15,10 +15,14 @@ struct Client {
 
 impl Client {
     fn start(repo: &Repo, args: &[&str]) -> Client {
+        Client::start_in(repo, repo.dir(), args)
+    }
+
+    fn start_in(repo: &Repo, dir: &std::path::Path, args: &[&str]) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_tracewise"))
             .arg("mcp")
             .args(args)
-            .current_dir(repo.dir())
+            .current_dir(dir)
             .env("TRACEWISE_HOME", repo.home())
             .env("HOME", repo.home())
             .env_remove("CLAUDECODE")
@@ -191,4 +195,43 @@ fn starting_another_task_settles_the_last_one() {
     let second = newest(&repo, "b.txt");
     assert_eq!(second["why"], "second task on b.txt");
     mcp.finish();
+}
+
+#[test]
+fn a_server_started_outside_the_project_finds_it_from_absolute_paths() {
+    // Zed starts an extension's MCP server in a folder of its own, not in the project
+    let repo = repo();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut mcp = Client::start_in(&repo, elsewhere.path(), &["--agent", "zed"]);
+    mcp.request("initialize", json!({}));
+    let file = repo.dir().canonicalize().unwrap().join("a.txt");
+    let file = file.to_str().unwrap();
+    let (err, text) = mcp.call("before_edit", json!({ "files": [file], "why": "add a second line to a.txt" }));
+    assert!(!err, "{text}");
+    repo.write("a.txt", "one\nsecond\n");
+    let (err, text) = mcp.call("after_edit", json!({ "files": [file] }));
+    assert!(!err, "{text}");
+    let (err, text) = mcp.call("why", json!({ "path": file, "line": 2 }));
+    assert!(!err && text.contains("add a second line"), "{text}");
+    mcp.finish();
+    let row = newest(&repo, "a.txt");
+    assert_eq!((row["actor"]["name"].as_str(), row["why"].as_str()), (Some("zed"), Some("add a second line to a.txt")), "{row}");
+}
+
+#[test]
+fn zeds_paths_named_by_the_project_folder_get_the_reason() {
+    // Zed's agent writes `tw/src/calculator.py` for `src/calculator.py` in the project folder `tw`
+    let repo = repo();
+    let name = repo.dir().file_name().unwrap().to_str().unwrap().to_string();
+    let mut mcp = Client::start(&repo, &["--agent", "zed"]);
+    mcp.request("initialize", json!({}));
+    let zed_path = format!("{name}/src/calculator.py");
+    let (err, text) = mcp.call("before_edit", json!({ "files": [zed_path], "why": "create a simple calculator" }));
+    assert!(!err, "{text}");
+    repo.write("src/calculator.py", "print(1 + 1)\n");
+    let (err, text) = mcp.call("after_edit", json!({ "files": [zed_path] }));
+    assert!(!err, "{text}");
+    mcp.finish();
+    let row = newest(&repo, "src/calculator.py");
+    assert_eq!((row["actor"]["name"].as_str(), row["why"].as_str()), (Some("zed"), Some("create a simple calculator")), "{row}");
 }

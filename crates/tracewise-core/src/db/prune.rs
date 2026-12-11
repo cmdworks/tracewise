@@ -6,6 +6,9 @@ use super::Database;
 use rusqlite::{params, Result};
 use std::collections::{BTreeMap, HashSet};
 
+/// What a line written by a removed record points at: the history before the records kept was forgotten.
+pub const FORGOTTEN: &str = "forgotten";
+
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct PruneReport {
     /// Records removed (or that would be, in a dry run)
@@ -40,7 +43,8 @@ impl Database {
         dry_run: bool,
     ) -> Result<PruneReport> {
         self.with_write_lock(|| {
-            let changes = self.all_changes_in_insert_order()?;
+            // only ids, paths and reasons are needed for most; the full record only at the end of each removed run
+            let changes = self.change_heads()?;
             let legacy_end = self.legacy_boundary().and_then(|id| changes.iter().position(|c| c.id == id)).map(|i| i + 1).unwrap_or(0);
             let newest = changes.len().saturating_sub(1);
             let remove: Vec<bool> =
@@ -65,7 +69,10 @@ impl Database {
                 report.removed += j - i + 1;
                 // a gap already behind the last removed record is part of this run now
                 let last = &changes[j];
-                let last_hash = self.gap_hash(&last.id).unwrap_or_else(|| Self::compute_change_hash(last));
+                let last_hash = match self.gap_hash(&last.id) {
+                    Some(h) => h,
+                    None => Self::compute_change_hash(&self.get_change(&last.id)?.unwrap_or_else(|| last.clone())),
+                };
                 let after = if i == 0 { String::new() } else { changes[i - 1].id.clone() };
                 gaps.push((after, last_hash));
                 i = j + 1;
@@ -81,14 +88,10 @@ impl Database {
                 let mut drop_gap = conn.prepare("DELETE FROM chain_meta WHERE key = ?1")?;
                 let mut del_change = conn.prepare("DELETE FROM changes WHERE id = ?1")?;
                 let mut del_undo = conn.prepare("DELETE FROM undo_records WHERE id = ?1 OR undoes = ?1")?;
-                let mut del_seq = conn.prepare("DELETE FROM file_changes WHERE change_id = ?1")?;
                 for id in &removed_ids {
                     drop_gap.execute([format!("gap:{id}")])?;
                     del_change.execute([id])?;
                     del_undo.execute([id])?;
-                    if forget_state {
-                        del_seq.execute([id])?;
-                    }
                 }
             }
             for (after, hash) in &gaps {
@@ -113,20 +116,37 @@ impl Database {
                 }
             }
 
-            if forget_state {
-                let paths: HashSet<&str> = changes.iter().zip(&remove).filter(|(_, r)| **r).map(|(c, _)| c.path.as_str()).collect();
-                for p in paths {
-                    let left: i64 = conn.query_row("SELECT COUNT(*) FROM changes WHERE path = ?1", [p], |r| r.get(0))?;
-                    if left == 0 {
-                        for sql in [
-                            "DELETE FROM files WHERE path = ?1",
-                            "DELETE FROM file_modes WHERE path = ?1",
-                            "DELETE FROM line_map WHERE path = ?1",
-                            "DELETE FROM file_changes WHERE path = ?1",
-                        ] {
-                            conn.execute(sql, [p])?;
-                        }
+            // a forgotten path with no record left goes entirely; anywhere else, lines the removed records wrote now say
+            // "forgotten" (a missing link would read as "baseline": written before Tracewise started)
+            let mut by_path: std::collections::HashMap<&str, HashSet<&str>> = std::collections::HashMap::new();
+            for c in changes.iter().zip(&remove).filter(|(_, r)| **r).map(|(c, _)| c) {
+                by_path.entry(c.path.as_str()).or_default().insert(c.id.as_str());
+            }
+            for (path, ids) in &by_path {
+                let none_left = || conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM changes WHERE path = ?1)", [path], |r| r.get(0));
+                if forget_state && none_left()? {
+                    for sql in [
+                        "DELETE FROM files WHERE path = ?1",
+                        "DELETE FROM file_modes WHERE path = ?1",
+                        "DELETE FROM line_map WHERE path = ?1",
+                        "DELETE FROM file_changes WHERE path = ?1",
+                    ] {
+                        conn.execute(sql, [path])?;
                     }
+                } else {
+                    self.forget_line_slots(path, ids)?;
+                }
+            }
+            // reasons nobody uses any more go
+            // one pass over the records left (there is no index on `intent`: asking per reason scanned them all every time)
+            let intents: HashSet<&str> =
+                changes.iter().zip(&remove).filter(|(_, r)| **r).filter_map(|(c, _)| c.intent.as_deref()).collect();
+            if !intents.is_empty() {
+                let used: HashSet<String> =
+                    self.strings("SELECT DISTINCT intent FROM changes WHERE intent IS NOT NULL")?.into_iter().collect();
+                let mut drop_intent = conn.prepare("DELETE FROM intents WHERE id = ?1")?;
+                for intent in intents.iter().filter(|i| !used.contains(**i)) {
+                    drop_intent.execute([intent])?;
                 }
             }
 
@@ -144,6 +164,36 @@ impl Database {
             )?;
             Ok(report)
         })
+    }
+
+    /// The line slots of `path` that pointed at the removed records `ids` become one slot marked `forgotten`, so blame says
+    /// "older history forgotten" instead of naming a record that is gone. New records take the highest slot + 1, so the
+    /// highest slot is never dropped: when it belonged to a removed record it becomes the forgotten one.
+    fn forget_line_slots(&self, path: &str, ids: &HashSet<&str>) -> Result<()> {
+        let slots = self.get_file_changes_map(path)?;
+        let gone: HashSet<u32> =
+            slots.iter().filter(|(_, id)| ids.contains(id.as_str()) || id.as_str() == FORGOTTEN).map(|(seq, _)| *seq).collect();
+        let Some(&slot) = gone.iter().max() else { return Ok(()) };
+        let highest = slots.keys().copied().max().unwrap_or(0);
+        let mut uses_slot = false;
+        if let Some(map) = self.get_file_line_map(path)? {
+            let remapped = crate::linemap::LineMap::from_runs(map.runs.iter().map(|r| {
+                let seq = if gone.contains(&r.change_seq) { slot } else { r.change_seq };
+                uses_slot |= seq == slot;
+                crate::linemap::LineMapRun::new(seq, r.count)
+            }));
+            self.conn.execute("UPDATE line_map SET runs = ?1 WHERE path = ?2", params![remapped.encode(), path])?;
+        }
+        for seq in &gone {
+            if *seq != slot || (!uses_slot && slot != highest) {
+                self.conn.execute("DELETE FROM file_changes WHERE path = ?1 AND change_seq = ?2", params![path, seq])?;
+            }
+        }
+        if uses_slot || slot == highest {
+            self.conn
+                .execute("UPDATE file_changes SET change_id = ?1 WHERE path = ?2 AND change_seq = ?3", params![FORGOTTEN, path, slot])?;
+        }
+        Ok(())
     }
 
     /// (id, path, start) of every record, for choosing what to prune without loading the diffs.

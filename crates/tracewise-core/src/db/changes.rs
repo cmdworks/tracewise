@@ -1,6 +1,6 @@
 use super::Database;
 use crate::model::{glob_match, Actor, Change, GitInfo, Hunk, PendingItem, TimeRange};
-use rusqlite::{params, Result};
+use rusqlite::{params, OptionalExtension, Result};
 
 const CHANGE_SELECT: &str = "SELECT c.id, c.start, c.end, c.path, c.op, c.old_path, c.hunks, c.before, c.after,
                     c.actor_kind, c.actor_name, c.actor_session, c.candidates, c.confidence,
@@ -230,21 +230,8 @@ impl Database {
             // If the path was not created by a logged change, check if it was part of a baseline snapshot. Only when the whole
             // history fit under the limit: otherwise an older create may exist, and the baseline query scans every change.
             let all_listed = limit_val < 0 || (results.len() as i64) < limit_val;
-            if all_listed && !results.iter().any(|c| c.op == "create") && path != "." {
-                if let Ok(Some(file_rec)) = self.get_file(path) {
-                    let bsql = format!("{base_sql} WHERE c.op = 'baseline' ORDER BY c.start ASC LIMIT 1");
-                    if let Ok(mut bstmt) = self.conn.prepare(&bsql) {
-                        if let Ok(mut brows) = bstmt.query([]) {
-                            if let Ok(Some(brow)) = brows.next() {
-                                if let Ok(mut bch) = Self::row_to_change(brow) {
-                                    bch.path = path.to_string();
-                                    bch.after = Some(file_rec.blob);
-                                    results.push(bch);
-                                }
-                            }
-                        }
-                    }
-                }
+            if all_listed && !results.iter().any(|c| c.op == "create") {
+                results.extend(self.baseline_for_path(path));
             }
         } else {
             let sql = format!("{base_sql} ORDER BY c.id DESC LIMIT ?1");
@@ -255,6 +242,107 @@ impl Database {
             }
         }
         Ok(results)
+    }
+
+    /// Up to `limit` records of `path` older than record `id`, newest first: what `why` shows under a line, without reading
+    /// the whole history of the file.
+    pub fn changes_of_path_before(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Change>> {
+        let sql = format!("{CHANGE_SELECT} WHERE c.path = ?1 AND c.id < ?2 ORDER BY c.id DESC LIMIT ?3");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![path, id, limit as i64], Self::row_to_change)?;
+        rows.collect()
+    }
+
+    /// Whether `path` has a record newer than one made at `start` with id `id` (time first, then id).
+    pub fn has_newer_change_of_path(&self, path: &str, start: &str, id: &str) -> Result<bool> {
+        self.conn
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM changes WHERE path = ?1 AND (start > ?2 OR (start = ?2 AND id > ?3)))")?
+            .query_row(params![path, start, id], |r| r.get(0))
+    }
+
+    /// The baseline snapshot standing in for the first record of `path`, a file Tracewise found already there: the
+    /// project's first baseline record, with this path and the file's version as last seen.
+    pub fn baseline_for_path(&self, path: &str) -> Option<Change> {
+        if path == "." {
+            return None;
+        }
+        let file_rec = self.get_file(path).ok()??;
+        let sql = format!("{CHANGE_SELECT} WHERE c.op = 'baseline' ORDER BY c.start ASC LIMIT 1");
+        let mut bch = self.conn.query_row(&sql, [], Self::row_to_change).ok()?;
+        bch.path = path.to_string();
+        bch.after = Some(file_rec.blob);
+        Some(bch)
+    }
+
+    /// Every record in the order written, with only what choosing records needs: id, start time, path, kind, who (with
+    /// session), task and command. Line ranges, versions and the rest are left empty, so a million records stay small;
+    /// read a record with [`get_change`](Self::get_change) for anything else.
+    pub fn change_heads(&self) -> Result<Vec<Change>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, start, path, op, actor_kind, actor_name, actor_session, command, intent FROM changes ORDER BY rowid ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let start: String = r.get(1)?;
+            Ok(Change {
+                id: r.get(0)?,
+                time: TimeRange { start: start.clone(), end: start },
+                path: r.get(2)?,
+                op: r.get(3)?,
+                old_path: None,
+                hunks: Vec::new(),
+                before: None,
+                after: None,
+                actor: Actor { kind: r.get(4)?, name: r.get(5)?, session: r.get(6)? },
+                candidates: Vec::new(),
+                confidence: String::new(),
+                source: String::new(),
+                command: r.get(7)?,
+                intent: r.get(8)?,
+                lock_conflict: None,
+                device: String::new(),
+                git: GitInfo { branch: String::new(), head: String::new() },
+                prev_hash: None,
+                undoes: None,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Every record in the order written, with only what the hash chain reads: the fields it hashes and `prev_hash`.
+    pub(crate) fn chain_rows(&self) -> Result<Vec<Change>> {
+        let mut stmt =
+            self.conn.prepare("SELECT id, start, path, op, old_path, before, after, device, prev_hash FROM changes ORDER BY rowid ASC")?;
+        let rows = stmt.query_map([], |r| {
+            let start: String = r.get(1)?;
+            Ok(Change {
+                id: r.get(0)?,
+                time: TimeRange { start: start.clone(), end: start },
+                path: r.get(2)?,
+                op: r.get(3)?,
+                old_path: r.get(4)?,
+                hunks: Vec::new(),
+                before: r.get(5)?,
+                after: r.get(6)?,
+                actor: Actor { kind: String::new(), name: None, session: None },
+                candidates: Vec::new(),
+                confidence: String::new(),
+                source: String::new(),
+                command: None,
+                intent: None,
+                lock_conflict: None,
+                device: r.get(7)?,
+                git: GitInfo { branch: String::new(), head: String::new() },
+                prev_hash: r.get(8)?,
+                undoes: None,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// The oldest record of `path` that is not a baseline, if any.
+    pub fn oldest_change_of_path(&self, path: &str) -> Result<Option<Change>> {
+        let sql = format!("{CHANGE_SELECT} WHERE c.path = ?1 AND c.op != 'baseline' ORDER BY c.id ASC LIMIT 1");
+        self.conn.query_row(&sql, [path], Self::row_to_change).optional()
     }
 
     pub fn list_pending_changes(&self) -> Result<Vec<PendingItem>> {
@@ -431,7 +519,10 @@ impl Database {
     }
 
     pub fn get_agent_changes_for_session(&self, agent: &str, session: &str) -> Result<Vec<Change>> {
-        self.changes_where("WHERE actor_name = ?1 AND actor_session = ?2 AND actor_kind = 'agent' ORDER BY start ASC", params![agent, session])
+        self.changes_where(
+            "WHERE actor_name = ?1 AND actor_session = ?2 AND actor_kind = 'agent' ORDER BY start ASC",
+            params![agent, session],
+        )
     }
 
     pub fn set_change_lock_conflict(&self, change_id: &str, conflict: &serde_json::Value) -> Result<()> {

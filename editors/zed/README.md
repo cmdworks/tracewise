@@ -59,9 +59,17 @@ Automatic reasons: `minor edit (3 characters)`, `whitespace`, `not asked (ignore
 
 Bind a key if you like, in `keymap.json`: `{ "bindings": { "cmd-alt-w": ["task::Spawn", { "task_name": "Tracewise: why" }] } }`. Use both, or either.
 
-## You need Tracewise
+## You need Tracewise (or the extension fetches it)
 
-The extension starts `tracewise lsp`, a language server that is part of the `tracewise` program, found on your `PATH`. [Install Tracewise](https://github.com/cmdworks/tracewise#download) and run `tracewise init` in your project.
+The extension starts `tracewise lsp`, a language server that is part of the `tracewise` program. It uses the one on your `PATH`. When there is none, it downloads the command line of the newest release from Tracewise's GitHub releases, checks it against the release's `.sha256`, and keeps it in the extension's own folder (a copy from an earlier session is used when you are offline). That copy gives hover, saves recorded and the "why?" popup; agent hooks still need the full install (`tracewise setup`), so [install Tracewise](https://github.com/cmdworks/tracewise#download) for everything.
+
+### Zed's agent
+
+The extension also gives Zed's agent Tracewise's MCP server (`tracewise mcp --agent zed`): it says why before it edits, and its edits are recorded as `zed`'s with that reason. Nothing to configure; it shows under the agent's context servers. The server finds the project from the absolute paths the agent uses.
+
+### What the extension is allowed to do
+
+One capability, declared in `extension.toml`: downloading files from `github.com/cmdworks/tracewise/…` (the release above). It never runs `process:exec` or installs npm packages. To forbid the download, leave `download_file` out of `granted_extension_capabilities` in Zed's settings; with `tracewise` on your `PATH` nothing changes.
 
 ## What Zed lets an extension do
 

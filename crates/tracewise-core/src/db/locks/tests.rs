@@ -60,3 +60,16 @@ fn eight_processes_racing_for_one_file_get_exactly_one_lock() {
     });
     assert_eq!(granted.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+#[test]
+fn an_error_while_taking_several_locks_does_not_leave_a_transaction_open() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = Database::open(&temp.path().join("tracewise.db")).unwrap();
+    db.conn.execute_batch("ALTER TABLE locks RENAME TO locks_gone").unwrap();
+    let claude = Actor::agent("claude", "s1");
+    assert!(db.acquire_locks_atomic(&["a.txt".to_string()], &claude, &HashMap::new(), 10).is_err());
+    assert!(db.conn.is_autocommit(), "the failed call ended its transaction");
+    // the same connection works again once the table is back
+    db.conn.execute_batch("ALTER TABLE locks_gone RENAME TO locks").unwrap();
+    assert!(db.acquire_locks_atomic(&["a.txt".to_string()], &claude, &HashMap::new(), 10).unwrap().is_none());
+}

@@ -59,7 +59,11 @@ pub(crate) fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str, 
     let mut line = String::new();
     let _ = input.read_line(&mut line);
     let line = line.trim();
-    if line.is_empty() { default.to_string() } else { line.to_string() }
+    if line.is_empty() {
+        default.to_string()
+    } else {
+        line.to_string()
+    }
 }
 
 /// The width of the terminal in columns (at most 100, at least 40); 80 when it cannot be told.
@@ -110,7 +114,11 @@ fn menu_lines(options: &[(String, String)], selected: usize, width: usize, color
         let wrapped = wrap(about, text_w);
         for (k, part) in wrapped.iter().enumerate() {
             if k == 0 {
-                out.push(format!("  {mark} {}  {}  {part}", paint_with(color, DIM, &(i + 1).to_string()), paint_with(color, name_style, &format!("{name:<name_w$}"))));
+                out.push(format!(
+                    "  {mark} {}  {}  {part}",
+                    paint_with(color, DIM, &(i + 1).to_string()),
+                    paint_with(color, name_style, &format!("{name:<name_w$}"))
+                ));
             } else {
                 out.push(format!("{}{part}", " ".repeat(indent)));
             }
@@ -268,7 +276,8 @@ mod tests {
 
     #[test]
     fn a_menu_takes_a_number_a_name_or_the_default() {
-        let options = vec![("agents".to_string(), "a".to_string()), ("balanced".to_string(), "b".to_string()), ("full".to_string(), "c".to_string())];
+        let options =
+            vec![("agents".to_string(), "a".to_string()), ("balanced".to_string(), "b".to_string()), ("full".to_string(), "c".to_string())];
         let pick = |input: &str| choose(&mut std::io::Cursor::new(input.as_bytes().to_vec()), &mut Vec::new(), "How?", &options, 1);
         assert_eq!((pick("3\n"), pick("agents\n"), pick("\n"), pick("9\n"), pick("nonsense\n"), pick("")), (2, 0, 1, 1, 1, 1));
     }
@@ -278,7 +287,10 @@ mod tests {
         assert_eq!(wrap("one two three four", 9), ["one two", "three", "four"]);
         assert_eq!(wrap("unbreakableword", 5), ["unbreakableword"]);
         assert_eq!(wrap("", 10), [""]);
-        let options = vec![("agents".to_string(), "Agents and editors only; nothing runs in the background and your shell is left alone".to_string())];
+        let options = vec![(
+            "agents".to_string(),
+            "Agents and editors only; nothing runs in the background and your shell is left alone".to_string(),
+        )];
         let lines = menu_lines(&options, 0, 50, false);
         assert!(lines.len() > 1, "{lines:?}");
         assert!(lines.iter().all(|l| l.chars().count() <= 50), "no line is wider than the terminal: {lines:?}");
@@ -300,6 +312,9 @@ mod tests {
         assert_eq!(ask(&mut std::io::Cursor::new(b"\n".to_vec()), &mut out, "how many", "3"), "3");
         assert_eq!(ask(&mut std::io::Cursor::new(Vec::new()), &mut out, "how many", "3"), "3");
         assert!(String::from_utf8(out).unwrap().contains("how many [3]: "));
-        assert_eq!((plural(1, "line").as_str(), plural(0, "line").as_str(), plural(2, "character").as_str()), ("1 line", "0 lines", "2 characters"));
+        assert_eq!(
+            (plural(1, "line").as_str(), plural(0, "line").as_str(), plural(2, "character").as_str()),
+            ("1 line", "0 lines", "2 characters")
+        );
     }
 }

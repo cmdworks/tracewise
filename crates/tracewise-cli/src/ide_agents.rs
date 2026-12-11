@@ -25,13 +25,76 @@ pub(crate) struct Ide {
 }
 
 pub(crate) const IDES: [Ide; 7] = [
-    Ide { name: "cursor", label: "Cursor", agent: "cursor", project_mcp: Some(".cursor/mcp.json"), user_mcp: Some("~/.cursor/mcp.json"), key: "mcpServers", rules: ".cursor/rules/tracewise.mdc", front_matter: "---\ndescription: Say why before editing files (Tracewise)\nalwaysApply: true\n---\n\n" },
-    Ide { name: "vscode", label: "VS Code (Copilot agent mode)", agent: "copilot", project_mcp: Some(".vscode/mcp.json"), user_mcp: None, key: "servers", rules: ".github/copilot-instructions.md", front_matter: "" },
-    Ide { name: "windsurf", label: "Windsurf", agent: "windsurf", project_mcp: None, user_mcp: Some("~/.codeium/windsurf/mcp_config.json"), key: "mcpServers", rules: ".windsurf/rules/tracewise.md", front_matter: "" },
-    Ide { name: "cline", label: "Cline", agent: "cline", project_mcp: None, user_mcp: Some("cline_mcp_settings.json (Cline's MCP Servers panel, Configure)"), key: "mcpServers", rules: ".clinerules/tracewise.md", front_matter: "" },
-    Ide { name: "roo", label: "Roo Code", agent: "roo", project_mcp: Some(".roo/mcp.json"), user_mcp: None, key: "mcpServers", rules: ".roo/rules/tracewise.md", front_matter: "" },
-    Ide { name: "continue", label: "Continue", agent: "continue", project_mcp: None, user_mcp: Some(".continue/mcpServers/tracewise.yaml (in the project)"), key: "mcpServers", rules: ".continue/rules/tracewise.md", front_matter: "" },
-    Ide { name: "zed", label: "Zed's agent", agent: "zed", project_mcp: None, user_mcp: Some("Zed settings.json, under context_servers"), key: "context_servers", rules: ".rules", front_matter: "" },
+    Ide {
+        name: "cursor",
+        label: "Cursor",
+        agent: "cursor",
+        project_mcp: Some(".cursor/mcp.json"),
+        user_mcp: Some("~/.cursor/mcp.json"),
+        key: "mcpServers",
+        rules: ".cursor/rules/tracewise.mdc",
+        front_matter: "---\ndescription: Say why before editing files (Tracewise)\nalwaysApply: true\n---\n\n",
+    },
+    Ide {
+        name: "vscode",
+        label: "VS Code (Copilot agent mode)",
+        agent: "copilot",
+        project_mcp: Some(".vscode/mcp.json"),
+        user_mcp: None,
+        key: "servers",
+        rules: ".github/copilot-instructions.md",
+        front_matter: "",
+    },
+    Ide {
+        name: "windsurf",
+        label: "Windsurf",
+        agent: "windsurf",
+        project_mcp: None,
+        user_mcp: Some("~/.codeium/windsurf/mcp_config.json"),
+        key: "mcpServers",
+        rules: ".windsurf/rules/tracewise.md",
+        front_matter: "",
+    },
+    Ide {
+        name: "cline",
+        label: "Cline",
+        agent: "cline",
+        project_mcp: None,
+        user_mcp: Some("cline_mcp_settings.json (Cline's MCP Servers panel, Configure)"),
+        key: "mcpServers",
+        rules: ".clinerules/tracewise.md",
+        front_matter: "",
+    },
+    Ide {
+        name: "roo",
+        label: "Roo Code",
+        agent: "roo",
+        project_mcp: Some(".roo/mcp.json"),
+        user_mcp: None,
+        key: "mcpServers",
+        rules: ".roo/rules/tracewise.md",
+        front_matter: "",
+    },
+    Ide {
+        name: "continue",
+        label: "Continue",
+        agent: "continue",
+        project_mcp: None,
+        user_mcp: Some(".continue/mcpServers/tracewise.yaml (in the project)"),
+        key: "mcpServers",
+        rules: ".continue/rules/tracewise.md",
+        front_matter: "",
+    },
+    Ide {
+        name: "zed",
+        label: "Zed's agent",
+        agent: "zed",
+        project_mcp: None,
+        user_mcp: Some("Zed settings.json, under context_servers"),
+        key: "context_servers",
+        rules: ".rules",
+        front_matter: "",
+    },
 ];
 
 pub(crate) fn find(name: &str) -> Option<&'static Ide> {
@@ -67,7 +130,10 @@ pub(crate) fn merge_config(existing: Option<&str>, ide: &Ide) -> Result<String, 
     };
     let obj = root.as_object_mut().ok_or("its top level is not an object; add the server by hand")?;
     let servers = obj.entry(ide.key).or_insert_with(|| json!({}));
-    servers.as_object_mut().ok_or_else(|| format!("`{}` is not an object; add the server by hand", ide.key))?.insert("tracewise".to_string(), server(ide));
+    servers
+        .as_object_mut()
+        .ok_or_else(|| format!("`{}` is not an object; add the server by hand", ide.key))?
+        .insert("tracewise".to_string(), server(ide));
     serde_json::to_string_pretty(&root).map(|s| s + "\n").map_err(|e| e.to_string())
 }
 
@@ -78,7 +144,17 @@ pub(crate) fn merge_rules(existing: Option<&str>, ide: &Ide) -> String {
         None => format!("{}{block}\n", ide.front_matter),
         Some(text) => match (text.find(START), text.find(END)) {
             (Some(a), Some(b)) if a < b => format!("{}{block}{}", &text[..a], &text[b + END.len()..]),
-            _ => format!("{}{}{block}\n", text, if text.is_empty() || text.ends_with("\n\n") { "" } else if text.ends_with('\n') { "\n" } else { "\n\n" }),
+            _ => format!(
+                "{}{}{block}\n",
+                text,
+                if text.is_empty() || text.ends_with("\n\n") {
+                    ""
+                } else if text.ends_with('\n') {
+                    "\n"
+                } else {
+                    "\n\n"
+                }
+            ),
         },
     }
 }
@@ -150,12 +226,17 @@ mod tests {
         assert!(fresh.starts_with("---\n") && fresh.contains("alwaysApply: true") && fresh.contains(START) && fresh.contains(RULES));
         let windsurf = find("windsurf").unwrap();
         let appended = merge_rules(Some("# Project rules\nBe kind."), windsurf);
-        assert!(appended.starts_with("# Project rules\nBe kind.\n\n<!-- tracewise:start -->") && appended.ends_with("<!-- tracewise:end -->\n"), "{appended}");
+        assert!(
+            appended.starts_with("# Project rules\nBe kind.\n\n<!-- tracewise:start -->") && appended.ends_with("<!-- tracewise:end -->\n"),
+            "{appended}"
+        );
         let again = merge_rules(Some(&appended), windsurf);
         assert_eq!(again, appended, "running it again changes nothing");
         let old = format!("before\n{START}\nOLD RULES\n{END}\nafter\n");
         let updated = merge_rules(Some(&old), windsurf);
-        assert!(updated.contains(RULES) && !updated.contains("OLD RULES") && updated.starts_with("before\n") && updated.ends_with("\nafter\n"));
+        assert!(
+            updated.contains(RULES) && !updated.contains("OLD RULES") && updated.starts_with("before\n") && updated.ends_with("\nafter\n")
+        );
     }
 
     #[test]
@@ -176,7 +257,10 @@ mod tests {
         assert!(fs::read_to_string(dir.join(".cursor/rules/tracewise.mdc")).unwrap().contains("before_edit"));
         // continue: one YAML file; windsurf: rules only (its MCP config is in the home folder)
         let c = write_project_files(&dir, find("continue").unwrap()).unwrap();
-        assert!(c[0].contains("tracewise.yaml") && fs::read_to_string(dir.join(".continue/mcpServers/tracewise.yaml")).unwrap().contains("\"cursor\"") == false);
+        assert!(
+            c[0].contains("tracewise.yaml")
+                && fs::read_to_string(dir.join(".continue/mcpServers/tracewise.yaml")).unwrap().contains("\"cursor\"") == false
+        );
         let w = write_project_files(&dir, find("windsurf").unwrap()).unwrap();
         assert_eq!(w.len(), 1, "{w:?}");
         fs::write(dir.join(".vscode-bad.json"), "x").ok();

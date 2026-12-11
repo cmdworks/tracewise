@@ -74,7 +74,7 @@ impl Target {
         Self::new(Some(name.to_string()), None, None)
     }
 
-    fn is_set(&self) -> bool {
+    pub(crate) fn is_set(&self) -> bool {
         self.actor.is_some() || self.intent.is_some() || self.session.is_some() || self.command.is_some()
     }
 
@@ -88,6 +88,7 @@ impl Target {
 }
 
 struct RevertContext<'a> {
+    db: &'a Database,
     window_changes: &'a [Change],
     target: &'a Target,
     repo_paths: &'a RepoPaths,
@@ -128,7 +129,7 @@ fn undo_by_target(
     let mut skipped = Vec::new();
     let mut path_undoes = std::collections::HashMap::new();
 
-    let ctx = RevertContext { window_changes: &window_changes, target, repo_paths, blobs, dry_run };
+    let ctx = RevertContext { db, window_changes: &window_changes, target, repo_paths, blobs, dry_run };
 
     for path in actor_paths {
         revert_actor_path(&path, &ctx, &mut reverted, &mut skipped, &mut path_undoes);
@@ -167,6 +168,8 @@ fn undo_by_target(
     }
 }
 
+const HASH_ONLY: &str = "file was recorded by hash only (too large/binary)";
+
 pub(crate) fn check_path_binary_or_hash_only(
     path: &str,
     repo_paths: &RepoPaths,
@@ -180,41 +183,20 @@ pub(crate) fn check_path_binary_or_hash_only(
                 return Some("binary file".to_string());
             }
             if bytes.len() as u64 > blobs.max_file() {
-                return Some("file was recorded by hash only (too large/binary)".to_string());
+                return Some(HASH_ONLY.to_string());
             }
         }
     }
 
-    for c in path_changes {
-        let matches = target.is_none_or(|t| t.matches(c));
-        if matches {
-            if let Some(ref h) = c.before {
-                match blobs.read(h) {
-                    Ok(b) if b.contains(&0) => {
-                        return Some("binary file".to_string());
-                    }
-                    Ok(b) if b.len() as u64 > blobs.max_file() => {
-                        return Some("file was recorded by hash only (too large/binary)".to_string());
-                    }
-                    Err(_) => {
-                        return Some("file was recorded by hash only (too large/binary)".to_string());
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(ref h) = c.after {
-                match blobs.read(h) {
-                    Ok(b) if b.contains(&0) => {
-                        return Some("binary file".to_string());
-                    }
-                    Ok(b) if b.len() as u64 > blobs.max_file() => {
-                        return Some("file was recorded by hash only (too large/binary)".to_string());
-                    }
-                    Err(_) => {
-                        return Some("file was recorded by hash only (too large/binary)".to_string());
-                    }
-                    _ => {}
-                }
+    for c in path_changes.iter().filter(|c| target.is_none_or(|t| t.matches(c))) {
+        for h in [&c.before, &c.after].into_iter().flatten() {
+            match blobs.read(h) {
+                Ok(b) if b.contains(&0) => return Some("binary file".to_string()),
+                Ok(b) if b.len() as u64 > blobs.max_file() => return Some(HASH_ONLY.to_string()),
+                Ok(_) => {}
+                // a change with line ranges had its text stored: unreadable now means a merge let it go, not a big file
+                Err(_) if !c.hunks.is_empty() => {}
+                Err(_) => return Some(HASH_ONLY.to_string()),
             }
         }
     }
@@ -266,11 +248,25 @@ fn revert_actor_path(
     };
     let initial_text = current_text.clone();
 
-    for &idx in target_indices.iter().rev() {
+    // newest first; steps whose shared version a merge let go are taken back together, from the run's first `before`
+    let mut k = target_indices.len();
+    while k > 0 {
+        k -= 1;
+        let idx = target_indices[k];
         let c = path_changes[idx];
+        let mut first = idx;
+        while k > 0
+            && target_indices[k - 1] == first - 1
+            && path_changes[first - 1].after == path_changes[first].before
+            && read_blob_str(ctx.blobs, path_changes[first].before.as_deref()).is_none()
+        {
+            k -= 1;
+            first -= 1;
+        }
         let (Some(base_text), Some(theirs_text)) =
-            (read_blob_str(ctx.blobs, c.after.as_deref()), read_blob_str(ctx.blobs, c.before.as_deref()))
+            (read_blob_str(ctx.blobs, c.after.as_deref()), read_blob_str(ctx.blobs, path_changes[first].before.as_deref()))
         else {
+            eprintln!("tracewise: skipped {path}: {}", unreadable_reason(ctx.db, path_changes[first]));
             skipped.push(path.to_string());
             return;
         };
@@ -319,6 +315,16 @@ fn revert_actor_path(
     }
 }
 
+/// Why a version of `c` cannot be read: a merge let it go, or only its hash was ever recorded.
+pub(crate) fn unreadable_reason(db: &Database, c: &Change) -> String {
+    let merged = db.thinned_of(&c.id).is_ok_and(|t| t.before || t.after);
+    if merged {
+        tracewise_core::db::merged_message(c)
+    } else {
+        HASH_ONLY.to_string()
+    }
+}
+
 fn read_blob_str(blobs: &BlobStore, h: Option<&str>) -> Option<String> {
     match h {
         Some(hash) => blobs.read(hash).ok().map(|b| String::from_utf8(b).unwrap_or_default()),
@@ -335,33 +341,11 @@ fn try_revert_actor_rename(
     skipped: &mut Vec<String>,
     path_undoes: &mut std::collections::HashMap<String, Vec<String>>,
 ) -> bool {
-    if first_actor_change.op != "rename" && first_actor_change.old_path.is_none() {
-        return false;
-    }
     let Some(ref old_rel) = first_actor_change.old_path else { return false };
-    let Some(old_file_path) = util::safe_join(&ctx.repo_paths.work_tree, old_rel) else {
+    if let Err(e) = undo_rename(first_actor_change, &ctx.repo_paths.work_tree, ctx.blobs, ctx.dry_run) {
+        eprintln!("tracewise: skipped {path}: {e}");
         skipped.push(path.to_string());
         return true;
-    };
-    if old_file_path.exists() {
-        skipped.push(path.to_string());
-        return true;
-    }
-    if !ctx.dry_run {
-        if let Some(parent) = old_file_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if fs::rename(ctx.repo_paths.work_tree.join(path), &old_file_path).is_err() {
-            skipped.push(path.to_string());
-            return true;
-        }
-        if let Some(ref before_blob) = first_actor_change.before {
-            if first_actor_change.before != first_actor_change.after {
-                if let Ok(bytes) = ctx.blobs.read(before_blob) {
-                    let _ = fs::write(&old_file_path, bytes);
-                }
-            }
-        }
     }
     reverted.push(path.to_string());
     reverted.push(old_rel.to_string());
@@ -370,18 +354,49 @@ fn try_revert_actor_rename(
     true
 }
 
+/// Moves a renamed file back to its old name, with its text from before the rename when the rename also changed it.
+fn undo_rename(change: &Change, work_tree: &Path, blobs: &BlobStore, dry_run: bool) -> Result<(), String> {
+    let old_rel = change.old_path.as_deref().ok_or("not a rename")?;
+    let old_file = util::safe_join(work_tree, old_rel).ok_or_else(|| format!("unsafe destination path: {old_rel}"))?;
+    if old_file.exists() {
+        return Err(format!("cannot undo rename: destination {old_rel} already exists"));
+    }
+    if dry_run {
+        return Ok(());
+    }
+    let new_file = util::safe_join(work_tree, &change.path).ok_or_else(|| format!("unsafe path: {}", change.path))?;
+    if let Some(parent) = old_file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    fs::rename(&new_file, &old_file).map_err(|e| format!("failed to move file to {old_rel}: {e}"))?;
+    if let Some(before) = change.before.as_deref().filter(|_| change.before != change.after) {
+        if let Ok(bytes) = blobs.read(before) {
+            let _ = fs::write(&old_file, bytes);
+        }
+    }
+    Ok(())
+}
+
 fn write_atomic_or_exit(file_path: &Path, bytes: &[u8]) {
     if let Some(parent) = file_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    // written beside it and renamed over it, so a crash leaves the old file or the new one, never half of one
     let tmp_path = file_path.with_extension(format!("{}.tmp", ulid::Ulid::new()));
-    if let Err(e) = fs::write(&tmp_path, bytes) {
-        eprintln!("tracewise: failed to write file: {e}");
+    let fail = |what: &str, e: std::io::Error| -> ! {
+        let _ = fs::remove_file(&tmp_path);
+        eprintln!("tracewise: failed to {what} file: {e}");
         process::exit(1);
+    };
+    if let Err(e) = fs::write(&tmp_path, bytes) {
+        fail("write", e);
+    }
+    // the new file keeps the old one's permissions (a script stays executable)
+    if let Ok(meta) = fs::metadata(file_path) {
+        let _ = fs::set_permissions(&tmp_path, meta.permissions());
     }
     if let Err(e) = fs::rename(&tmp_path, file_path) {
-        eprintln!("tracewise: failed to update file: {e}");
-        process::exit(1);
+        fail("update", e);
     }
 }
 
@@ -428,29 +443,9 @@ fn undo_by_id(db: &Database, blobs: &BlobStore, repo_paths: &RepoPaths, json: bo
 
     if target_change.op == "rename" || target_change.old_path.is_some() {
         if let Some(ref old_rel) = target_change.old_path {
-            let Some(old_file_path) = util::safe_join(&repo_paths.work_tree, old_rel) else {
-                eprintln!("tracewise: unsafe destination path: {old_rel}");
+            if let Err(e) = undo_rename(&target_change, &repo_paths.work_tree, blobs, dry_run) {
+                eprintln!("tracewise: {e}");
                 process::exit(1);
-            };
-            if old_file_path.exists() {
-                eprintln!("tracewise: cannot undo rename: destination {old_rel} already exists");
-                process::exit(1);
-            }
-            if !dry_run {
-                if let Some(parent) = old_file_path.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                if let Err(e) = fs::rename(&file_path, &old_file_path) {
-                    eprintln!("tracewise: failed to move file to {old_rel}: {e}");
-                    process::exit(1);
-                }
-                if let Some(ref before_hash) = target_change.before {
-                    if target_change.before != target_change.after {
-                        if let Ok(bytes) = blobs.read(before_hash) {
-                            let _ = fs::write(&old_file_path, bytes);
-                        }
-                    }
-                }
             }
             paths_to_scan.push(PathBuf::from(old_rel));
         }
@@ -458,7 +453,7 @@ fn undo_by_id(db: &Database, blobs: &BlobStore, repo_paths: &RepoPaths, json: bo
         let (Some(base_text), Some(theirs_text)) =
             (read_blob_str(blobs, target_change.after.as_deref()), read_blob_str(blobs, target_change.before.as_deref()))
         else {
-            eprintln!("tracewise: cannot undo: file was recorded by hash only (too large/binary)");
+            eprintln!("tracewise: cannot undo: {}", unreadable_reason(db, &target_change));
             process::exit(1);
         };
         let ours_text = current_bytes.and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
@@ -471,10 +466,10 @@ fn undo_by_id(db: &Database, blobs: &BlobStore, repo_paths: &RepoPaths, json: bo
                 write_atomic_or_exit(&file_path, merge_res.merged_text.as_bytes());
             }
         }
-    } else if let Some(before_hash) = target_change.before {
+    } else if let Some(before_hash) = target_change.before.clone() {
         if !dry_run {
             let Ok(bytes) = blobs.read(&before_hash) else {
-                eprintln!("tracewise: cannot undo: file was recorded by hash only (too large/binary)");
+                eprintln!("tracewise: cannot undo: {}", unreadable_reason(db, &target_change));
                 process::exit(1);
             };
             write_atomic_or_exit(&file_path, &bytes);
@@ -563,7 +558,7 @@ pub(crate) fn run_restore(json: bool, repo_paths: &RepoPaths, path: String, at: 
         process::exit(1);
     }
 
-    let blob_hash = match target_change.after {
+    let blob_hash = match target_change.after.clone() {
         Some(h) => h,
         None => {
             eprintln!("tracewise: cannot restore: file was deleted in that change");
@@ -574,18 +569,12 @@ pub(crate) fn run_restore(json: bool, repo_paths: &RepoPaths, path: String, at: 
     let bytes = match blobs.read(&blob_hash) {
         Ok(b) => b,
         Err(_) => {
-            eprintln!("tracewise: cannot restore: file was recorded by hash only (too large/binary)");
+            eprintln!("tracewise: cannot restore: {}", unreadable_reason(&db, &target_change));
             process::exit(1);
         }
     };
 
-    if let Some(parent) = file_path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Err(e) = fs::write(&file_path, bytes) {
-        eprintln!("tracewise: failed to write file: {e}");
-        process::exit(1);
-    }
+    write_atomic_or_exit(&file_path, &bytes);
 
     let (branch, head) = get_git_info(repo_paths);
     let options = ScanOptions {

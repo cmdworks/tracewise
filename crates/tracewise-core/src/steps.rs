@@ -71,7 +71,15 @@ pub fn steps(changes: &[Change]) -> Vec<Step> {
             }
         }
         at.insert(c.id.clone(), i);
-        out.push(Step { n: i + 1, id: c.id.clone(), kind: kind_of(c), path: c.path.clone(), reverses, hunks: c.hunks.clone(), in_force: true });
+        out.push(Step {
+            n: i + 1,
+            id: c.id.clone(),
+            kind: kind_of(c),
+            path: c.path.clone(),
+            reverses,
+            hunks: c.hunks.clone(),
+            in_force: true,
+        });
     }
     out
 }
@@ -97,12 +105,8 @@ pub fn plan_to(steps: &[Step], target: usize) -> Result<Vec<Action>, String> {
     if target > steps.len() {
         return Err(format!("there is no step {target}: the history has {} steps", steps.len()));
     }
-    let mut actions: Vec<Action> = steps
-        .iter()
-        .rev()
-        .filter(|s| s.kind == Kind::Change && s.n > target && s.in_force)
-        .map(|s| Action::Undo(s.id.clone()))
-        .collect();
+    let mut actions: Vec<Action> =
+        steps.iter().rev().filter(|s| s.kind == Kind::Change && s.n > target && s.in_force).map(|s| Action::Undo(s.id.clone())).collect();
     let mut redo: Vec<String> = Vec::new();
     for s in steps.iter().filter(|s| s.kind == Kind::Change && s.n <= target && !s.in_force) {
         // the undo step in force that took it back
@@ -210,7 +214,10 @@ pub fn plan_from(steps: &[Step], n: usize, scope: Scope) -> Result<Vec<Action>, 
         return Err(format!("there is no step {n}: the history has {} steps", steps.len()));
     };
     if target.kind != Kind::Change {
-        return Err(format!("step {n} is an {}, not a change; undo the change it reversed, or redo it", if target.kind == Kind::Undo { "undo" } else { "redo" }));
+        return Err(format!(
+            "step {n} is an {}, not a change; undo the change it reversed, or redo it",
+            if target.kind == Kind::Undo { "undo" } else { "redo" }
+        ));
     }
     if !target.in_force {
         return Err(format!("step {n} is already taken back"));
@@ -296,10 +303,16 @@ mod tests {
     #[test]
     fn going_back_three_steps_records_three_new_steps_and_going_forward_three_more() {
         let mut h = five();
-        { let p = plan_back(&steps(&h), 3); apply(&mut h, &p); }
+        {
+            let p = plan_back(&steps(&h), 3);
+            apply(&mut h, &p);
+        }
         assert_eq!(h.len(), 8, "back 3 is 3 more steps");
         assert_eq!(live(&h), [1, 2]);
-        { let p = plan_forward(&steps(&h), 3); apply(&mut h, &p); }
+        {
+            let p = plan_forward(&steps(&h), 3);
+            apply(&mut h, &p);
+        }
         assert_eq!(h.len(), 11, "forward 3 is 3 more");
         assert_eq!(live(&h), [1, 2, 3, 4, 5], "everything is back");
     }
@@ -309,7 +322,10 @@ mod tests {
         let h = five();
         assert_eq!(plan_back(&steps(&h), 2), [Action::Undo("S0005".into()), Action::Undo("S0004".into())]);
         let mut h = h;
-        { let p = plan_back(&steps(&h), 2); apply(&mut h, &p); }
+        {
+            let p = plan_back(&steps(&h), 2);
+            apply(&mut h, &p);
+        }
         // the undos are steps 6 (of S0005) and 7 (of S0004): the newest, step 7, goes forward first
         assert_eq!(plan_forward(&steps(&h), 1), [Action::Redo("S0007".into())]);
     }
@@ -319,18 +335,30 @@ mod tests {
         assert!(plan_back(&[], 3).is_empty());
         assert!(plan_forward(&steps(&five()), 3).is_empty());
         let mut h = five();
-        { let p = plan_back(&steps(&h), 9); apply(&mut h, &p); }
+        {
+            let p = plan_back(&steps(&h), 9);
+            apply(&mut h, &p);
+        }
         assert_eq!(live(&h), Vec::<usize>::new(), "asking for more than there is takes back all of it");
     }
 
     #[test]
     fn a_jump_makes_the_project_as_it_was_after_that_step_and_can_be_jumped_back() {
         let mut h = five();
-        { let p = plan_to(&steps(&h), 2).unwrap(); apply(&mut h, &p); }
+        {
+            let p = plan_to(&steps(&h), 2).unwrap();
+            apply(&mut h, &p);
+        }
         assert_eq!(live(&h), [1, 2]);
-        { let p = plan_to(&steps(&h), 4).unwrap(); apply(&mut h, &p); }
+        {
+            let p = plan_to(&steps(&h), 4).unwrap();
+            apply(&mut h, &p);
+        }
         assert_eq!(live(&h), [1, 2, 3, 4], "forward to step 4: 1 to 4 are in force");
-        { let p = plan_to(&steps(&h), 5).unwrap(); apply(&mut h, &p); }
+        {
+            let p = plan_to(&steps(&h), 5).unwrap();
+            apply(&mut h, &p);
+        }
         assert_eq!(live(&h), [1, 2, 3, 4, 5]);
         assert!(plan_to(&steps(&h), 5).unwrap().is_empty(), "already there");
         assert!(plan_to(&steps(&h), 99).is_err());
@@ -339,7 +367,10 @@ mod tests {
     #[test]
     fn a_jump_to_zero_takes_everything_back() {
         let mut h = five();
-        { let p = plan_to(&steps(&h), 0).unwrap(); apply(&mut h, &p); }
+        {
+            let p = plan_to(&steps(&h), 0).unwrap();
+            apply(&mut h, &p);
+        }
         assert_eq!(live(&h), Vec::<usize>::new());
     }
 
@@ -348,8 +379,14 @@ mod tests {
         // back, forward, back, forward, back, forward: six more steps, the same files in the end
         let mut h = five();
         for _ in 0..3 {
-            { let p = plan_back(&steps(&h), 1); apply(&mut h, &p); }
-            { let p = plan_forward(&steps(&h), 1); apply(&mut h, &p); }
+            {
+                let p = plan_back(&steps(&h), 1);
+                apply(&mut h, &p);
+            }
+            {
+                let p = plan_forward(&steps(&h), 1);
+                apply(&mut h, &p);
+            }
         }
         assert_eq!(h.len(), 11);
         assert_eq!(live(&h), [1, 2, 3, 4, 5]);
@@ -394,9 +431,15 @@ mod tests {
             }
             let before = live(&h);
             let n = 1 + next(4) as usize;
-            { let p = plan_back(&steps(&h), n); apply(&mut h, &p); }
+            {
+                let p = plan_back(&steps(&h), n);
+                apply(&mut h, &p);
+            }
             let taken = before.len() - live(&h).len();
-            { let p = plan_forward(&steps(&h), taken); apply(&mut h, &p); }
+            {
+                let p = plan_forward(&steps(&h), taken);
+                apply(&mut h, &p);
+            }
             assert_eq!(live(&h), before, "{taken} back then {taken} forward");
         }
     }
@@ -409,7 +452,11 @@ mod tests {
     }
 
     fn ids(plan: Vec<Action>) -> Vec<String> {
-        plan.into_iter().map(|a| match a { Action::Undo(i) | Action::Redo(i) => i }).collect()
+        plan.into_iter()
+            .map(|a| match a {
+                Action::Undo(i) | Action::Redo(i) => i,
+            })
+            .collect()
     }
 
     /// step 1 writes a.txt lines 3-4; step 2 edits b.txt; step 3 edits a.txt line 4 (inside step 1's lines); step 4 edits a.txt line 20
@@ -439,7 +486,11 @@ mod tests {
             edit("S0002", "a.txt", &[(1, 0, 1, 3)]),
             edit("S0003", "a.txt", &[(8, 1, 8, 1)]),
         ]);
-        assert_eq!(ids(plan_from(&s, 1, Scope::Dependent).unwrap()), ["S0003", "S0001"], "the insertion above did not touch it, the edit did");
+        assert_eq!(
+            ids(plan_from(&s, 1, Scope::Dependent).unwrap()),
+            ["S0003", "S0001"],
+            "the insertion above did not touch it, the edit did"
+        );
         // a change that edits what a dependent change wrote depends on step 1 too
         let chain = steps(&[
             edit("S0001", "a.txt", &[(5, 0, 5, 2)]),
@@ -457,7 +508,8 @@ mod tests {
 
     #[test]
     fn steps_already_taken_back_are_left_out_and_bad_targets_say_why() {
-        let mut h = vec![edit("S0001", "a.txt", &[(1, 0, 1, 1)]), edit("S0002", "a.txt", &[(1, 1, 1, 1)]), edit("S0003", "a.txt", &[(1, 1, 1, 1)])];
+        let mut h =
+            vec![edit("S0001", "a.txt", &[(1, 0, 1, 1)]), edit("S0002", "a.txt", &[(1, 1, 1, 1)]), edit("S0003", "a.txt", &[(1, 1, 1, 1)])];
         h.push(change("S0004", "undo", &["S0002"]));
         let s = steps(&h);
         assert_eq!(ids(plan_from(&s, 1, Scope::After).unwrap()), ["S0003", "S0001"], "step 2 is already taken back");
@@ -470,7 +522,8 @@ mod tests {
 
     #[test]
     fn taking_back_a_scope_and_putting_it_back_returns_to_the_start() {
-        let mut h = vec![edit("S0001", "a.txt", &[(3, 0, 3, 2)]), edit("S0002", "b.txt", &[(1, 1, 1, 1)]), edit("S0003", "a.txt", &[(4, 1, 4, 1)])];
+        let mut h =
+            vec![edit("S0001", "a.txt", &[(3, 0, 3, 2)]), edit("S0002", "b.txt", &[(1, 1, 1, 1)]), edit("S0003", "a.txt", &[(4, 1, 4, 1)])];
         for scope in [Scope::Only, Scope::Dependent, Scope::SameFiles, Scope::After] {
             let before = live(&h);
             let plan = plan_from(&steps(&h), 1, scope).unwrap();

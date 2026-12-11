@@ -193,7 +193,7 @@ fn every_command_has_its_short_name() {
         ("dr", "doctor"),
         ("l", "log"),
         ("sw", "show"),
-                        ("sc", "scan"),
+        ("sc", "scan"),
         ("rec", "record"),
         ("b", "blame"),
         ("w", "why"),
@@ -281,13 +281,30 @@ fn the_command_list_stays_short_and_the_merged_commands_are_gone() {
     use clap::CommandFactory;
     let root = Cli::command();
     let visible: Vec<&str> = root.get_subcommands().filter(|c| !c.is_hide_set()).map(|c| c.get_name()).collect();
-    assert!(visible.len() <= 25, "{} commands in --help: {visible:?}", visible.len());
+    // 26 since `forget` (making the history smaller) joined; think twice before the next one
+    assert!(visible.len() <= 26, "{} commands in --help: {visible:?}", visible.len());
     // the jobs of these commands moved into another command (see docs/commands.md); they are not kept under the old name
-    for gone in ["redo", "ps", "background", "prune", "file", "report", "intent", "verify", "gc", "rebuild", "adopt-copy", "push", "fetch", "repos"] {
+    for gone in
+        ["redo", "ps", "background", "prune", "file", "report", "intent", "verify", "gc", "rebuild", "adopt-copy", "push", "fetch", "repos"]
+    {
         assert!(root.find_subcommand(gone).is_none(), "`{gone}` was merged into another command");
     }
     // what programs call stays, but out of --help
-    for internal in ["hook", "git-hook", "git-wrapper", "shell", "proc", "companion", "lsp", "commands", "record", "daemon", "strict", "shims", "git-hooks"] {
+    for internal in [
+        "hook",
+        "git-hook",
+        "git-wrapper",
+        "shell",
+        "proc",
+        "companion",
+        "lsp",
+        "commands",
+        "record",
+        "daemon",
+        "strict",
+        "shims",
+        "git-hooks",
+    ] {
         let cmd = root.find_subcommand(internal).unwrap_or_else(|| panic!("`{internal}` is called by installed programs"));
         assert!(cmd.is_hide_set(), "`{internal}` is an internal entry point, not a command to list");
     }

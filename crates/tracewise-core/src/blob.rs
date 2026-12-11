@@ -3,8 +3,9 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
+use std::collections::HashSet;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -161,43 +162,22 @@ pub fn is_binary_or_large(data: &[u8]) -> bool {
     data.len() as u64 > MAX_DIFF_SIZE || data.contains(&0) || holds_secret(data)
 }
 
-/// Looks `hash` (40 hex digits) up in every `*.idx` of `pack_dir` without starting git. `None` when an index is
-/// not the version 2 format (or cannot be read), so the caller can ask git instead. A pack folder with no index
-/// answers `Some(false)` at once; that is the common case of a fresh repository.
-fn pack_indexes_contain(pack_dir: &Path, hash: &str) -> Option<bool> {
-    use std::io::{Read, Seek, SeekFrom};
-    let want: Vec<u8> = (0..hash.len() / 2).map(|i| u8::from_str_radix(&hash[i * 2..i * 2 + 2], 16)).collect::<Result<_, _>>().ok()?;
-    if want.len() != 20 {
-        return None;
+/// One folder for `GIT_ALTERNATE_OBJECT_DIRECTORIES`. Git splits that variable at `:`, and a project's data folder is named
+/// `<name>:<id>`, so a path with a colon (or a quote) goes in git's C-style quotes.
+fn alternate_env(dir: &Path) -> std::ffi::OsString {
+    let text = dir.to_string_lossy();
+    if !text.contains([':', '"', '\\']) {
+        return dir.as_os_str().to_os_string();
     }
-    for entry in fs::read_dir(pack_dir).ok()?.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("idx") {
-            continue;
+    let mut quoted = String::from("\"");
+    for c in text.chars() {
+        if c == '"' || c == '\\' {
+            quoted.push('\\');
         }
-        let mut f = fs::File::open(&path).ok()?;
-        let mut head = [0u8; 8 + 1024];
-        f.read_exact(&mut head).ok()?;
-        if head[..8] != [0xff, b't', b'O', b'c', 0, 0, 0, 2] {
-            return None;
-        }
-        let fan = |i: usize| u32::from_be_bytes(head[8 + i * 4..12 + i * 4].try_into().unwrap()) as u64;
-        let b = want[0] as usize;
-        let (mut lo, mut hi) = (if b == 0 { 0 } else { fan(b - 1) }, fan(b));
-        let names = 8 + 1024u64;
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            let mut name = [0u8; 20];
-            f.seek(SeekFrom::Start(names + mid * 20)).ok()?;
-            f.read_exact(&mut name).ok()?;
-            match name.as_slice().cmp(want.as_slice()) {
-                std::cmp::Ordering::Equal => return Some(true),
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
-            }
-        }
+        quoted.push(c);
     }
-    Some(false)
+    quoted.push('"');
+    quoted.into()
 }
 
 /// Blob store located at `<git common dir>/tracewise/objects/` with git alternates.
@@ -303,47 +283,59 @@ impl BlobStore {
     /// project's packs when it knows which repository it is looking at. Tracewise's own objects are an alternate.
     fn git_on_objects(&self) -> std::process::Command {
         let mut cmd = Self::real_git_cmd();
+        // never the caller's folder: it may be another repository, or gone
+        cmd.current_dir(&self.root);
         match self.git_objects_dir.as_ref().and_then(|o| o.parent()) {
             Some(git_dir) => {
                 cmd.arg("--git-dir").arg(git_dir);
-                cmd.env("GIT_ALTERNATE_OBJECT_DIRECTORIES", &self.root);
+                cmd.env("GIT_ALTERNATE_OBJECT_DIRECTORIES", alternate_env(&self.root));
             }
             None => {
+                // a project without git: git still wants a repository to start in, or it reads no pack at all
+                if let Ok(stub) = self.stub_repo() {
+                    cmd.arg("--git-dir").arg(stub);
+                }
                 cmd.env("GIT_OBJECT_DIRECTORY", &self.root);
             }
         }
         cmd
     }
 
-    /// Checks if a blob already exists in the project's git objects (loose or pack).
-    pub fn exists_in_git(&self, hash: &str) -> bool {
-        let (prefix, rest) = hash.split_at(2.min(hash.len()));
-        if let Some(ref git_objs) = self.git_objects_dir {
-            if git_objs.join(prefix).join(rest).is_file() {
-                return true;
+    /// An empty repository beside the store, for running git on the store's own objects when the project has no git.
+    fn stub_repo(&self) -> io::Result<PathBuf> {
+        let stub = self.root.join("pack-repo");
+        if !stub.join("HEAD").is_file() {
+            tracewise_platform::private::create_dir_all(stub.join("refs"))?;
+            tracewise_platform::private::create_dir_all(stub.join("objects"))?;
+            tracewise_platform::private::write(stub.join("HEAD"), b"ref: refs/heads/main\n")?;
+        }
+        Ok(stub)
+    }
+
+    /// `git pack-objects` writing into this store. It needs a repository to start in: the project's, or (a project without git)
+    /// a stub of one beside the store; the objects themselves are this store's, with the project's as an alternate.
+    fn pack_objects_cmd(&self) -> io::Result<std::process::Command> {
+        let mut cmd = Self::real_git_cmd();
+        cmd.current_dir(&self.root);
+        match self.git_objects_dir.as_ref().and_then(|o| o.parent()).filter(|g| g.join("HEAD").is_file()) {
+            Some(git_dir) => {
+                cmd.arg("--git-dir").arg(git_dir);
             }
-            let pack_dir = git_objs.join("pack");
-            if pack_dir.is_dir() {
-                match pack_indexes_contain(&pack_dir, hash) {
-                    Some(found) if !git_objs.join("info").join("alternates").exists() => return found,
-                    _ => {
-                        // Unknown index format, or objects may live in an alternate: ask git.
-                        let mut cmd = self.git_on_objects();
-                        cmd.args(["cat-file", "-e", hash]);
-                        if let Ok(status) = cmd.status() {
-                            if status.success() {
-                                return true;
-                            }
-                        }
-                    }
-                }
+            None => {
+                cmd.arg("--git-dir").arg(self.stub_repo()?);
             }
         }
-        false
+        cmd.arg("pack-objects").arg("--delta-base-offset");
+        cmd.env("GIT_OBJECT_DIRECTORY", &self.root);
+        match self.git_objects_dir {
+            Some(ref git_objs) => cmd.env("GIT_ALTERNATE_OBJECT_DIRECTORIES", alternate_env(git_objs)),
+            None => cmd.env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES"),
+        };
+        Ok(cmd)
     }
 
     /// Stores the raw bytes as a git blob.
-    /// Skips storing if content is binary or large, or if already in git objects or tracewise objects.
+    /// Skips storing if content is binary or large, or if already in tracewise objects.
     /// Returns the git object id.
     pub fn store(&self, data: &[u8]) -> io::Result<String> {
         let hash = hash_bytes(data);
@@ -351,14 +343,12 @@ impl BlobStore {
             return Ok(hash);
         }
 
-        // 1. Skip if already in project's git objects
-        if self.exists_in_git(&hash) {
-            return Ok(hash);
-        }
-
-        // 2. Skip if already in our own objects
+        // A copy in the project's git objects does not count: git deletes what no commit reaches (`git gc`).
+        // Skip only if already in our own objects. Its time is moved to now: `gc_keep` never deletes a loose version this young,
+        // so a save that found it here keeps it even when gc had listed it as unused a moment before.
         let path = self.blob_path(&hash);
         if path.is_file() {
+            let _ = fs::File::options().append(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
             return Ok(hash);
         }
 
@@ -482,6 +472,57 @@ impl BlobStore {
             .collect()
     }
 
+    /// Copies into this store every version of `needed` that only the project's git objects hold (histories recorded before
+    /// Tracewise kept its own copy of those). Versions git no longer has are skipped. Returns how many were copied.
+    pub fn copy_from_git(&self, needed: &HashSet<String>) -> io::Result<usize> {
+        if self.git_objects_dir.is_none() {
+            return Ok(0);
+        }
+        let mut own: HashSet<String> = self.loose_objects().into_iter().map(|(h, _, _)| h).collect();
+        for idx in self.pack_indexes() {
+            own.extend(Self::pack_ids(&idx)?);
+        }
+        let input: String = needed.iter().filter(|h| !own.contains(*h)).map(|h| format!("{h}\n")).collect();
+        if input.is_empty() {
+            return Ok(0);
+        }
+        let mut child = self
+            .git_on_objects()
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut stdin = child.stdin.take().expect("piped");
+        let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+        let mut out = io::BufReader::new(child.stdout.take().expect("piped"));
+        let (mut header, mut copied) = (String::new(), 0);
+        while out.read_line(&mut header)? > 0 {
+            // "<id> <type> <size>" and then the content with a newline, or "<id> missing"
+            let mut words = header.split_whitespace().skip(1);
+            if let (Some(kind), Some(size)) = (words.next(), words.next().and_then(|s| s.parse::<u64>().ok())) {
+                if kind == "blob" && size <= self.max_file {
+                    let mut data = vec![0; size as usize];
+                    out.read_exact(&mut data)?;
+                    // `store` keeps its own rules: binary content and secrets stay recorded by hash only
+                    if !self.is_binary_or_large(&data) {
+                        self.store(&data)?;
+                        copied += 1;
+                    }
+                    out.read_exact(&mut [0])?;
+                } else {
+                    io::copy(&mut (&mut out).take(size + 1), &mut io::sink())?;
+                }
+            }
+            header.clear();
+        }
+        let _ = writer.join();
+        if !child.wait()?.success() {
+            return Err(io::Error::other("git cat-file failed"));
+        }
+        Ok(copied)
+    }
+
     /// Calculates the disk usage of the objects directory in bytes.
     pub fn du(&self) -> u64 {
         Self::dir_size(&self.root)
@@ -538,7 +579,7 @@ impl BlobStore {
 
         let packed_count = loose_hashes.len();
         if packed_count == 0 {
-            return Ok(GcReport { packed: 0, bytes_before, bytes_after: bytes_before, commands_pruned: None });
+            return Ok(GcReport { packed: 0, bytes_before, bytes_after: bytes_before, commands_pruned: None, dropped: 0 });
         }
 
         // 2. Ensure pack dir exists
@@ -547,12 +588,8 @@ impl BlobStore {
 
         // 3. Run git pack-objects
         let pack_prefix = pack_dir.join("pack");
-        let mut cmd = Self::real_git_cmd();
-        cmd.args(["pack-objects", "--delta-base-offset", pack_prefix.to_str().unwrap()]);
-        cmd.env("GIT_OBJECT_DIRECTORY", &self.root);
-        if let Some(ref git_objs) = self.git_objects_dir {
-            cmd.env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_objs);
-        }
+        let mut cmd = self.pack_objects_cmd()?;
+        cmd.arg(&pack_prefix);
         cmd.stdin(std::process::Stdio::piped());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
@@ -581,13 +618,130 @@ impl BlobStore {
 
         let bytes_after = self.du();
 
-        Ok(GcReport { packed: packed_count, bytes_before, bytes_after, commands_pruned: None })
+        Ok(GcReport { packed: packed_count, bytes_before, bytes_after, commands_pruned: None, dropped: 0 })
+    }
+
+    /// The loose versions in this store: (hash, file, last modified).
+    fn loose_objects(&self) -> Vec<(String, PathBuf, std::time::SystemTime)> {
+        let mut found = Vec::new();
+        let hex = |s: &str, n: usize| s.len() == n && s.chars().all(|c| c.is_ascii_hexdigit());
+        for dir in fs::read_dir(&self.root).into_iter().flatten().flatten() {
+            let name = dir.file_name().to_string_lossy().into_owned();
+            if !hex(&name, 2) || !dir.path().is_dir() {
+                continue;
+            }
+            for file in fs::read_dir(dir.path()).into_iter().flatten().flatten() {
+                let rest = file.file_name().to_string_lossy().into_owned();
+                if hex(&rest, 38) {
+                    let modified = file.metadata().and_then(|m| m.modified()).unwrap_or_else(|_| std::time::SystemTime::now());
+                    found.push((format!("{name}{rest}"), file.path(), modified));
+                }
+            }
+        }
+        found
+    }
+
+    /// The `.idx` files of this store's packs.
+    fn pack_indexes(&self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = fs::read_dir(self.root.join("pack"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "idx"))
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// The object ids in one pack, read from its index with `git show-index`.
+    fn pack_ids(idx: &Path) -> io::Result<Vec<String>> {
+        let input = fs::File::open(idx)?;
+        let out = Self::real_git_cmd().arg("show-index").stdin(input).stderr(Stdio::null()).output()?;
+        if !out.status.success() {
+            return Err(io::Error::other(format!("cannot read pack index {}", idx.display())));
+        }
+        // each line: "<offset> <id> (<crc>)"
+        Ok(String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_whitespace().nth(1)).map(str::to_string).collect())
+    }
+
+    /// Like [`gc`](Self::gc), and also deletes the versions nobody needs any more: everything in this store that is not in
+    /// `needed`. The versions still needed go into one new pack, which is read back before the old packs and loose versions
+    /// are deleted; if anything fails, nothing is deleted. A loose version younger than `grace` is never deleted: a save may
+    /// have stored it and not yet written the record that names it.
+    pub fn gc_keep(&self, needed: &HashSet<String>, grace: std::time::Duration) -> io::Result<GcReport> {
+        let bytes_before = self.du();
+        let young_after = std::time::SystemTime::now() - grace;
+        let loose = self.loose_objects();
+        let indexes = self.pack_indexes();
+        let mut packed: HashSet<String> = HashSet::new();
+        for idx in &indexes {
+            packed.extend(Self::pack_ids(idx)?);
+        }
+        let old_loose: Vec<&(String, PathBuf, std::time::SystemTime)> = loose.iter().filter(|(_, _, m)| *m < young_after).collect();
+        let present: HashSet<&String> = packed.iter().chain(old_loose.iter().map(|(h, _, _)| h)).collect();
+        let keep: Vec<&String> = present.iter().copied().filter(|h| needed.contains(*h)).collect();
+        let dropped = present.len() - keep.len();
+        if dropped == 0 {
+            return self.gc().map(|r| GcReport { bytes_before, ..r });
+        }
+
+        let pack_dir = self.root.join("pack");
+        tracewise_platform::private::create_dir_all(&pack_dir)?;
+        let mut new_pack: Option<String> = None;
+        if !keep.is_empty() {
+            let mut cmd = self.pack_objects_cmd()?;
+            cmd.arg(pack_dir.join("pack"));
+            let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            let mut stdin = child.stdin.take().expect("piped");
+            let input: String = keep.iter().map(|h| format!("{h}\n")).collect();
+            let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+            let out = child.wait_with_output()?;
+            let _ = writer.join();
+            if !out.status.success() {
+                return Err(io::Error::other(format!("git pack-objects failed: {}", String::from_utf8_lossy(&out.stderr))));
+            }
+            let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let idx = pack_dir.join(format!("pack-{name}.idx"));
+            // the new pack must hold every version kept before anything is deleted
+            let in_pack: HashSet<String> = Self::pack_ids(&idx)?.into_iter().collect();
+            if let Some(lost) = keep.iter().find(|h| !in_pack.contains(**h)) {
+                return Err(io::Error::other(format!("the new pack is missing {lost}; nothing was deleted")));
+            }
+            new_pack = Some(format!("pack-{name}."));
+        }
+
+        // the old packs (every file of each: .pack, .idx, .rev, ...), unless git wrote the same pack again
+        for idx in &indexes {
+            let stem = idx.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix("idx")).unwrap_or_default().to_string();
+            if stem.is_empty() || new_pack.as_deref() == Some(stem.as_str()) {
+                continue;
+            }
+            for file in fs::read_dir(&pack_dir).into_iter().flatten().flatten() {
+                if file.file_name().to_string_lossy().starts_with(&stem) {
+                    let _ = fs::remove_file(file.path());
+                }
+            }
+        }
+        for (_, path, _) in old_loose {
+            // a save may have touched it since it was listed
+            if path.metadata().and_then(|m| m.modified()).is_ok_and(|m| m < young_after) {
+                let _ = fs::remove_file(path);
+                if let Some(parent) = path.parent() {
+                    let _ = fs::remove_dir(parent);
+                }
+            }
+        }
+        Ok(GcReport { packed: keep.len(), bytes_before, bytes_after: self.du(), commands_pruned: None, dropped })
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GcReport {
     pub packed: usize,
+    /// Versions deleted because no record needs them any more
+    #[serde(default)]
+    pub dropped: usize,
     pub bytes_before: u64,
     pub bytes_after: u64,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -43,6 +43,9 @@ pub struct Server {
     hints: Mutex<HashMap<String, Hint>>,
     counters: Mutex<Counters>,
     conn: Mutex<Option<UnixStream>>,
+    /// tamper lines waiting for the worker, by work tree: a burst of events is one scan per repository, not one process per path
+    tamper: Mutex<HashMap<PathBuf, Vec<String>>>,
+    tamper_worker: AtomicBool,
     /// signalled when a sensor connects: the control thread sleeps until then (no sensor, no wake-ups)
     connected: Condvar,
     table: AgentTable,
@@ -95,6 +98,8 @@ impl Server {
             hints: Mutex::new(HashMap::new()),
             counters: Mutex::new(Counters::default()),
             conn: Mutex::new(None),
+            tamper: Mutex::new(HashMap::new()),
+            tamper_worker: AtomicBool::new(false),
             connected: Condvar::new(),
             table: AgentTable::load_default(),
             want: AtomicBool::new(false),
@@ -176,7 +181,7 @@ impl Server {
         self.write_status();
     }
 
-    fn handle_event(&self, ev: SensorEvent) {
+    fn handle_event(self: &Arc<Self>, ev: SensorEvent) {
         let w = &ev.writer;
         let mut chain = Vec::new();
         // the writer is often gone already (sed): its parent shell is not. A job reparented to launchd keeps `original_ppid`.
@@ -218,9 +223,34 @@ impl Server {
             let Some(wt) = self.repo_for(&path) else {
                 continue;
             };
-            let tracewise = self.tracewise.clone();
-            std::thread::spawn(move || run_scan_paths(&tracewise, &wt, &line));
+            self.queue_tamper(wt, line);
         }
+    }
+
+    /// One worker at a time takes whatever has gathered in the last moment and scans each repository once.
+    fn queue_tamper(self: &Arc<Self>, wt: PathBuf, line: String) {
+        self.tamper.lock().unwrap().entry(wt).or_default().push(line);
+        if self.tamper_worker.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let srv = self.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(300));
+            let batch = std::mem::take(&mut *srv.tamper.lock().unwrap());
+            if batch.is_empty() {
+                srv.tamper_worker.store(false, Ordering::SeqCst);
+                // a line queued after the take but before the store still needs a worker: take the job back if it is free
+                if srv.tamper.lock().unwrap().is_empty() || srv.tamper_worker.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                continue;
+            }
+            for (wt, mut lines) in batch {
+                lines.sort();
+                lines.dedup();
+                run_scan_paths(&srv.tracewise, &wt, &lines.join("\n"));
+            }
+        });
     }
 
     /// The hint for a path that just changed, if the sensor saw who wrote it in the last few seconds.
@@ -358,4 +388,51 @@ pub fn run_scan_paths(tracewise: &Path, work_tree: &Path, lines: &str) -> bool {
         let _ = pipe.write_all(b"\n");
     }
     child.wait().is_ok_and(|s| s.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use tracewise_sensor::Writer;
+
+    #[test]
+    fn a_burst_of_tamper_events_is_one_scan_not_one_process_per_path() {
+        let dir = std::env::temp_dir().join(format!("tw-tamper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let wt = dir.join("repo");
+        std::fs::create_dir_all(&wt).unwrap();
+        // stands in for `tracewise`: counts its runs and keeps what it was sent
+        let (runs, lines) = (dir.join("runs"), dir.join("lines"));
+        let fake = dir.join("fake-tracewise");
+        std::fs::write(&fake, format!("#!/bin/sh\necho run >> {}\ncat >> {}\n", runs.display(), lines.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let srv = Arc::new(Server {
+            repos: Mutex::new(vec![(wt.clone(), dir.join("data"))]),
+            tracewise: fake,
+            home: dir.clone(),
+            hints: Mutex::new(HashMap::new()),
+            counters: Mutex::new(Counters::default()),
+            conn: Mutex::new(None),
+            tamper: Mutex::new(HashMap::new()),
+            tamper_worker: AtomicBool::new(false),
+            connected: Condvar::new(),
+            table: AgentTable::load_default(),
+            want: AtomicBool::new(false),
+        });
+        for n in 0..200 {
+            let writer = Writer { exe: "/usr/bin/xattr".into(), pid: 1, ..Writer::default() };
+            let path = wt.join(format!("f{n}.txt")).to_string_lossy().to_string();
+            srv.handle_event(SensorEvent { kind: "setextattr".into(), paths: vec![path], writer, time: String::new() });
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let count = |f: &Path| std::fs::read_to_string(f).map_or(0, |t| t.lines().count());
+        while count(&lines) < 200 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(count(&lines), 200, "every path reached a scan");
+        assert!(count(&runs) <= 3, "200 events started {} processes", count(&runs));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

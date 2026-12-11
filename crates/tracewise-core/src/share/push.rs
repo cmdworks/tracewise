@@ -1,6 +1,6 @@
 //! Pushing unpushed changes to a companion git repository.
 use super::batch::{ensure_companion_repo, git_cmd, git_rev_parse, run_git, BatchMeta};
-use super::config::{contains_secret, is_remote_trusted, is_secret_path, read_tracewiseconfig};
+use super::config::{contains_secret, is_remote_trusted, is_secret_path, read_tracewiseconfig, ShareConfig};
 use crate::blob::BlobStore;
 use crate::db::Database;
 use crate::model::{Change, CommandRecord, Intent};
@@ -26,13 +26,21 @@ pub fn push(repo_root: &Path, data_dir: &Path) -> io::Result<Option<(String, usi
         ));
     }
 
-    let db_path = data_dir.join("tracewise.db");
-    let db = Database::open(&db_path).map_err(|e| io::Error::other(e.to_string()))?;
+    let db = Database::open(&data_dir.join("tracewise.db")).map_err(|e| io::Error::other(e.to_string()))?;
     let unpushed = db.get_unpushed_changes().map_err(|e| io::Error::other(e.to_string()))?;
-    if unpushed.is_empty() {
-        return Ok(None);
+    // `fetch` refuses a batch over its limits, and one refused batch blocks every later one: send a long backlog in several
+    let mut last = None;
+    for chunk in unpushed.chunks(PUSH_CHUNK) {
+        last = Some(push_batch(data_dir, &cfg, &db, chunk)?);
     }
+    Ok(last.map(|id| (id, unpushed.len())))
+}
 
+/// Records in one batch: well under what `fetch` accepts (100,000 records, 50 MB of text).
+const PUSH_CHUNK: usize = 20_000;
+
+/// Writes, signs and pushes one batch of `unpushed` (not empty, oldest first), marks its records pushed, and returns its id.
+fn push_batch(data_dir: &Path, cfg: &ShareConfig, db: &Database, unpushed: &[Change]) -> io::Result<String> {
     let batch_id = ulid::Ulid::new().to_string();
     let device_id = crate::identity::device_for(data_dir);
     let from_time = unpushed.first().map(|c| c.time.start.clone()).unwrap_or_default();
@@ -45,10 +53,10 @@ pub fn push(repo_root: &Path, data_dir: &Path) -> io::Result<Option<(String, usi
     fs::create_dir_all(&batch_dir)?;
 
     write_batch_metadata(&batch_dir, &meta)?;
-    write_batch_changes(&batch_dir, &unpushed)?;
-    write_batch_intents(&batch_dir, &unpushed, &db)?;
-    write_batch_commands(&batch_dir, &unpushed, &db)?;
-    write_batch_blobs(&batch_dir, &unpushed, data_dir, &cfg.level)?;
+    write_batch_changes(&batch_dir, unpushed)?;
+    write_batch_intents(&batch_dir, unpushed, db, &meta)?;
+    write_batch_commands(&batch_dir, unpushed, db)?;
+    write_batch_blobs(&batch_dir, unpushed, data_dir, &cfg.level)?;
 
     if cfg.encrypt {
         let key_id = super::crypt::encrypt_batch(data_dir, &batch_dir)?;
@@ -69,13 +77,12 @@ pub fn push(repo_root: &Path, data_dir: &Path) -> io::Result<Option<(String, usi
     let _ = run_git(&remote_dir, &["fetch", "origin", &format!("+{branch_ref}:{branch_ref}")]);
     commit_and_push_batch(&remote_dir, &batch_dir, &branch_ref, &batch_id)?;
 
-    let ids: Vec<String> = unpushed.into_iter().map(|c| c.id).collect();
-    let count = ids.len();
+    let ids: Vec<String> = unpushed.iter().map(|c| c.id.clone()).collect();
     db.mark_changes_pushed(&ids).map_err(|e| io::Error::other(e.to_string()))?;
     // its records are already in this database: a later fetch need not open the batch
     let _ = db.mark_batch_imported(&batch_id);
 
-    Ok(Some((batch_id, count)))
+    Ok(batch_id)
 }
 
 fn write_batch_metadata(batch_dir: &Path, meta: &BatchMeta) -> io::Result<()> {
@@ -108,7 +115,7 @@ fn write_batch_changes(batch_dir: &Path, unpushed: &[Change]) -> io::Result<()> 
     fs::write(batch_dir.join("changes.jsonl.zst"), changes_zst)
 }
 
-fn write_batch_intents(batch_dir: &Path, unpushed: &[Change], db: &Database) -> io::Result<()> {
+fn write_batch_intents(batch_dir: &Path, unpushed: &[Change], db: &Database, meta: &BatchMeta) -> io::Result<()> {
     let mut intents = Vec::new();
     for c in unpushed {
         if let Some(ref iid) = c.intent {
@@ -119,8 +126,9 @@ fn write_batch_intents(batch_dir: &Path, unpushed: &[Change], db: &Database) -> 
             }
         }
     }
+    // the others (a reason with no record yet) go with the batch whose time they fall in, not with every batch
     if let Ok(all) = db.list_intents(None) {
-        for i in all {
+        for i in all.into_iter().filter(|i| i.created >= meta.from && i.created <= meta.to) {
             if !intents.iter().any(|x| x.id == i.id) {
                 intents.push(i);
             }

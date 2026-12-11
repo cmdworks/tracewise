@@ -40,7 +40,9 @@ fn each_shared_helper_is_defined_in_one_place() {
         let text = fs::read_to_string(&file).unwrap();
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         for (definition, allowed) in once {
-            if text.lines().any(|l| l.trim_start().trim_start_matches("pub(crate) ").trim_start_matches("pub ").starts_with(definition)) && rel != allowed {
+            if text.lines().any(|l| l.trim_start().trim_start_matches("pub(crate) ").trim_start_matches("pub ").starts_with(definition))
+                && rel != allowed
+            {
                 problems.push(format!("{rel} defines `{definition}…` (only {allowed} may)"));
             }
         }

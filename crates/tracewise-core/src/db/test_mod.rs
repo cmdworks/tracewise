@@ -145,3 +145,43 @@ fn a_new_history_gets_the_schema_and_an_old_one_is_refused_not_migrated() {
     let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
     assert_eq!(v, 9, "the refused history is left as it was");
 }
+
+#[test]
+fn step_numbers_match_the_full_numbering_without_reading_it_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("tracewise.db")).unwrap();
+    let mut ids = Vec::new();
+    for n in 0..30 {
+        let mut c = crate::model::Change {
+            id: format!("01K{n:023}"),
+            time: crate::model::TimeRange { start: format!("2026-10-23T10:00:{n:02}.000Z"), end: format!("2026-10-23T10:00:{n:02}.000Z") },
+            path: format!("f{}", n % 3),
+            op: if n % 7 == 0 { "baseline" } else { "modify" }.to_string(),
+            old_path: None,
+            hunks: Vec::new(),
+            before: None,
+            after: None,
+            actor: crate::model::Actor::agent("codex", "s1"),
+            candidates: Vec::new(),
+            confidence: "exact".into(),
+            source: "hook".into(),
+            command: None,
+            intent: None,
+            lock_conflict: None,
+            device: "d".into(),
+            git: crate::model::GitInfo { branch: "main".into(), head: String::new() },
+            prev_hash: None,
+            undoes: None,
+        };
+        c.prev_hash = None;
+        db.insert_change(&c).unwrap();
+        ids.push(c.id);
+    }
+    let all = db.list_changes(None, None).unwrap();
+    let full = crate::steps::numbering(&all);
+    let shown: Vec<&str> = ids.iter().filter(|id| full.contains_key(*id)).skip(10).map(String::as_str).collect();
+    let quick = db.step_numbers(&shown).unwrap();
+    for id in shown {
+        assert_eq!(quick.get(id), full.get(id), "{id}");
+    }
+}

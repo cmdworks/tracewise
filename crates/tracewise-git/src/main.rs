@@ -5,7 +5,9 @@ use std::{fs, path::PathBuf};
 mod read_only;
 use read_only::is_read_only_git;
 
-pub use tracewise_platform::locate::{find_real_git, find_real_git_inner, find_tracewise_bin, find_tracewise_bin_inner, is_tracewise_bin_name};
+pub use tracewise_platform::locate::{
+    find_real_git, find_real_git_inner, find_tracewise_bin, find_tracewise_bin_inner, is_tracewise_bin_name,
+};
 
 fn exec_or_run(target: &Path, args: &[String], arg0: Option<&str>, remove_depth: bool) -> ! {
     let env_remove = if remove_depth { Some("TRACEWISE_GIT_DEPTH") } else { None };

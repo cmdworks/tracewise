@@ -73,8 +73,8 @@ fn update_lines(db: &mut Database, m: &Change, before_bytes: Option<&[u8]>, afte
     let (before_str, after_str) = (before_text.as_deref(), after_text.as_deref());
 
     let old_map = db.get_file_line_map(&m.path).map_err(|e| io::Error::other(e.to_string()))?.unwrap_or_default();
-    let existing_changes = db.get_file_changes_map(&m.path).map_err(|e| io::Error::other(e.to_string()))?;
-    let next_seq = existing_changes.keys().copied().max().unwrap_or(0) + 1;
+    // only the highest slot is needed: loading them all made each save slower as the file's history grew
+    let next_seq = db.max_file_change_seq(&m.path).map_err(|e| io::Error::other(e.to_string()))? + 1;
 
     let new_map = old_map.apply_diff(before_str, after_str, next_seq);
     db.set_file_line_map(&m.path, &new_map, &[(next_seq, m.id.as_str())]).map_err(|e| io::Error::other(e.to_string()))?;

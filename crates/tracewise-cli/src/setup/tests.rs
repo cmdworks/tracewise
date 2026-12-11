@@ -35,6 +35,18 @@ fn old_lines_become_one_block_and_nothing_else_changes() {
 }
 
 #[test]
+fn a_block_without_its_end_marker_takes_nothing_of_the_persons_with_it() {
+    let broken = "export FOO=1\n# >>> tracewise >>>\nalias ll='ls -l'\nexport BAR=2\n";
+    assert_eq!(strip_tracewise(broken), "export FOO=1\nalias ll='ls -l'\nexport BAR=2\n");
+    // setup adds a whole block after it; the next run replaces that block and still keeps the lines
+    let block = "# >>> tracewise >>>\nB\n# <<< tracewise <<<\n";
+    let twice = rewrite_zshrc(&rewrite_zshrc(broken, block), block);
+    assert_eq!(twice, format!("export FOO=1\nalias ll='ls -l'\nexport BAR=2\n\n{block}"));
+    let before_a_good_block = format!("# >>> tracewise >>>\nexport BAR=2\n{block}");
+    assert_eq!(strip_tracewise(&before_a_good_block), "export BAR=2\n");
+}
+
+#[test]
 fn setup_installs_everything_and_uninstall_removes_exactly_that() {
     let (_tmp, env) = fake_env();
     fs::write(env.zshrc(), OLD_RC).unwrap();

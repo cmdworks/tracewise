@@ -57,6 +57,7 @@ fn test_retention_duration_parsing_and_config() {
     assert_eq!(parse_retention_duration("30d"), Some(chrono::Duration::days(30)));
     assert_eq!(parse_retention_duration("7d"), Some(chrono::Duration::days(7)));
     assert_eq!(parse_retention_duration("2w"), Some(chrono::Duration::weeks(2)));
+    assert_eq!(parse_retention_duration("1s"), None, "seconds are not a unit; never read as days");
     assert_eq!(parse_retention_duration("24h"), Some(chrono::Duration::hours(24)));
     assert_eq!(parse_retention_duration("1m"), Some(chrono::Duration::days(30)));
     assert_eq!(parse_retention_duration("1y"), Some(chrono::Duration::days(365)));

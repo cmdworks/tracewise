@@ -9,10 +9,16 @@ mod intents;
 mod lines;
 mod locks;
 mod prune;
+mod thin;
 mod windows;
 
 pub use commands::{parse_retention_duration, read_command_retention};
-pub use prune::PruneReport;
+pub use prune::{PruneReport, FORGOTTEN};
+
+/// Only the baseline rows: counting them is then one small index, not a scan of the history.
+const BASELINE_INDEX: &str = "CREATE INDEX IF NOT EXISTS idx_changes_baseline ON changes(id) WHERE op = 'baseline';
+    CREATE INDEX IF NOT EXISTS idx_changes_path ON changes(path, start);";
+pub use thin::{merged_message, Group, MergeReport, Thinned};
 
 pub const LATEST_SCHEMA_VERSION: i64 = 16;
 
@@ -143,9 +149,32 @@ impl Database {
 
     /// Creates the schema in a new database. Tracewise has no migrations: a history at another schema is refused and must be
     /// recreated (move or remove the project's folder under the Tracewise home, then `tracewise init`).
+    /// The step number of each of `ids`: its place among the history's records in id order, the baselines left out (what
+    /// `steps::numbering` gives, without loading the whole history: only the records from the oldest of `ids` on are read).
+    pub fn step_numbers(&self, ids: &[&str]) -> Result<std::collections::HashMap<String, usize>> {
+        let mut out = std::collections::HashMap::new();
+        let Some(oldest) = ids.iter().min() else { return Ok(out) };
+        let all: usize = self.conn.query_row("SELECT COUNT(*) FROM changes", [], |r| r.get(0))?;
+        let baselines: usize = self.conn.query_row("SELECT COUNT(*) FROM changes WHERE op = 'baseline'", [], |r| r.get(0))?;
+        let wanted: std::collections::HashSet<&str> = ids.iter().copied().collect();
+        let mut stmt = self.conn.prepare("SELECT id FROM changes WHERE id >= ?1 AND op != 'baseline' ORDER BY id DESC")?;
+        let newer = stmt.query_map([oldest], |r| r.get::<_, String>(0))?;
+        for (i, id) in newer.enumerate() {
+            let id = id?;
+            if wanted.contains(id.as_str()) {
+                out.insert(id, all - baselines - i);
+            }
+        }
+        Ok(out)
+    }
+
     fn migrate(&self) -> Result<()> {
         let version: i64 = self.conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == LATEST_SCHEMA_VERSION {
+            // added later, and harmless to older versions: lets `log` count steps without reading the whole history.
+            // A read-only history simply goes without it.
+            let _ = self.conn.execute_batch(BASELINE_INDEX);
+            let _ = self.add_thinned_column();
             return Ok(());
         }
         if version != 0 {
@@ -153,7 +182,30 @@ impl Database {
             return Err(rusqlite::Error::ToSqlConversionFailure(msg.into()));
         }
         self.conn.execute_batch(include_str!("schema.sql"))?;
+        self.conn.execute_batch(BASELINE_INDEX)?;
+        self.add_thinned_column()?;
         self.conn.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)
+    }
+
+    /// `changes.thinned`: which of a record's versions a merge let go (0 none, 1 before, 2 after, 3 both). Added later, so
+    /// an older history gets it on open; adding a column with a default rewrites nothing, and older programs, which name
+    /// their columns, never see it. Marks an earlier build kept as `thin:<id>` rows in `chain_meta` move into it.
+    fn add_thinned_column(&self) -> Result<()> {
+        let has: bool =
+            self.conn.query_row("SELECT COUNT(*) FROM pragma_table_info('changes') WHERE name = 'thinned'", [], |r| r.get(0))?;
+        if has {
+            return Ok(());
+        }
+        // rolled back on any error, so a read-only or busy history is left as it was
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE changes ADD COLUMN thinned INTEGER NOT NULL DEFAULT 0;
+             UPDATE changes SET thinned = CASE (SELECT value FROM chain_meta WHERE key = 'thin:' || changes.id)
+                 WHEN 'before' THEN 1 WHEN 'after' THEN 2 WHEN 'both' THEN 3 ELSE 0 END
+               WHERE id IN (SELECT substr(key, 6) FROM chain_meta WHERE key LIKE 'thin:%');
+             DELETE FROM chain_meta WHERE key LIKE 'thin:%';",
+        )?;
+        tx.commit()
     }
 
     /// Starts a batch holding the write lock from the first statement (a deferred `BEGIN` would let two scans read the

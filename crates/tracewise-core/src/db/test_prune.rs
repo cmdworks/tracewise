@@ -163,3 +163,15 @@ fn rename_onto_a_path_with_rows_replaces_them() {
     assert!(db.get_file_line_map("a.txt").unwrap().is_none());
     assert!(db.get_file_line_map("b.txt").unwrap().is_some());
 }
+
+#[test]
+fn a_forgotten_path_that_keeps_newer_records_says_forgotten_not_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = db_with(dir.path(), &["t/1", "t/1", "b"]);
+    // line 1 by the old record, line 2 by the newer one, line 3 from before Tracewise
+    db.set_file_lines("t/1", &[(1, "id000"), (2, "id001"), (3, "baseline")]).unwrap();
+    // `ignore --prune --older-than`: only the old record of the ignored path goes
+    db.prune_changes(&ids(&[0]), "me", "ignored --older-than 90d", true, false).unwrap();
+    let lines: Vec<String> = db.get_file_lines("t/1").unwrap().into_iter().map(|(_, id)| id).collect();
+    assert_eq!(lines, [FORGOTTEN, "id001", "baseline"]);
+}

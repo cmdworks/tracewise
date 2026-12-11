@@ -22,44 +22,13 @@ fn a_packed_project_blob_is_readable_from_any_directory() {
     git(&["repack", "-adq"]);
     let store = BlobStore::new(&repo.join(".git/tracewise"));
     let hash = hash_bytes(b"in a pack\n");
-    // stored as already present (no copy) ...
+    // stored as a copy of our own, because git may drop its pack ...
     assert_eq!(store.store(b"in a pack\n").unwrap(), hash);
-    assert!(!store.root().join(&hash[..2]).exists());
+    assert!(store.root().join(&hash[..2]).join(&hash[2..]).is_file());
     // ... and still readable by git when the current directory is no repository
     let mut cmd = store.git_on_objects();
     let out = cmd.args(["cat-file", "-p", &hash]).current_dir(temp.path()).output().unwrap();
     assert_eq!(out.stdout, b"in a pack\n");
-}
-
-#[test]
-fn packed_objects_are_found_without_starting_git() {
-    let temp = tempfile::tempdir().unwrap();
-    let repo = temp.path();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("/usr/bin/git")
-            .args(args)
-            .current_dir(repo)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "-q"]);
-    let pack_dir = repo.join(".git/objects/pack");
-    // a fresh repository has an empty pack folder: nothing is in it
-    assert_eq!(pack_indexes_contain(&pack_dir, &hash_bytes(b"packed\n")), Some(false));
-    fs::write(repo.join("a.txt"), b"packed\n").unwrap();
-    fs::write(repo.join("b.txt"), b"other\n").unwrap();
-    git(&["add", "."]);
-    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]);
-    git(&["repack", "-adq"]);
-    for name in ["a.txt", "b.txt"] {
-        let data = fs::read(repo.join(name)).unwrap();
-        assert_eq!(pack_indexes_contain(&pack_dir, &hash_bytes(&data)), Some(true), "{name}");
-    }
-    assert_eq!(pack_indexes_contain(&pack_dir, &hash_bytes(b"not stored\n")), Some(false));
-    assert_eq!(pack_indexes_contain(&pack_dir, "zz"), None);
 }
 
 #[test]
@@ -85,47 +54,6 @@ fn test_blob_store_roundtrip() {
 fn test_binary_or_large() {
     assert!(is_binary_or_large(b"hello\0world"));
     assert!(!is_binary_or_large(b"hello world\n"));
-}
-
-#[test]
-fn test_blob_store_alternates_dedupe() {
-    let temp = tempfile::tempdir().unwrap();
-    let git_objects = temp.path().join("git_objects");
-    let tracewise_objects = temp.path().join("tracewise_objects");
-
-    let store = BlobStore::with_git_objects(tracewise_objects.clone(), Some(git_objects.clone()));
-
-    // Pre-create object in git_objects
-    let content = b"committed to project git\n";
-    let hash = hash_bytes(content);
-    let (prefix, rest) = hash.split_at(2);
-    let git_loose_dir = git_objects.join(prefix);
-    fs::create_dir_all(&git_loose_dir).unwrap();
-
-    // Write loose object in git_objects
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(format!("blob {}\0", content.len()).as_bytes()).unwrap();
-    encoder.write_all(content).unwrap();
-    let compressed = encoder.finish().unwrap();
-    fs::write(git_loose_dir.join(rest), compressed).unwrap();
-
-    // Now store through BlobStore
-    let stored_hash = store.store(content).unwrap();
-    assert_eq!(stored_hash, hash);
-
-    // Verify it was NOT written into tracewise_objects loose
-    let tracewise_loose = tracewise_objects.join(prefix).join(rest);
-    assert!(!tracewise_loose.exists());
-
-    // But read works through alternate
-    let read_back = store.read(&hash).unwrap();
-    assert_eq!(read_back, content);
-
-    // Verify alternates file exists
-    let alt_file = tracewise_objects.join("info").join("alternates");
-    assert!(alt_file.is_file());
-    let alt_content = fs::read_to_string(alt_file).unwrap();
-    assert!(alt_content.contains(git_objects.to_str().unwrap()));
 }
 
 #[test]
@@ -249,4 +177,133 @@ fn a_stamped_data_folder_reads_config_only_from_its_work_tree() {
     fs::write(home.join(".tracewiseconfig"), "[storage]\nmax_file = \"1kb\"\n").unwrap();
     fs::write(wt.join(".tracewiseconfig"), "[storage]\nmax_file = \"2kb\"\n").unwrap();
     assert_eq!(find_max_file(&data), Some(2048));
+}
+
+fn versions(store: &BlobStore, n: usize, tag: &str) -> Vec<(String, Vec<u8>)> {
+    (0..n)
+        .map(|i| {
+            let data = format!("{tag} {i}\n{}", "some text of this file\n".repeat(50)).into_bytes();
+            (store.store(&data).unwrap(), data)
+        })
+        .collect()
+}
+
+#[test]
+fn gc_keep_deletes_unneeded_versions_loose_and_packed_and_keeps_the_rest() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = BlobStore::new(temp.path());
+    let packed = versions(&store, 6, "packed");
+    store.gc().unwrap(); // the first six are in a pack now
+    let loose = versions(&store, 6, "loose");
+    let all: Vec<&(String, Vec<u8>)> = packed.iter().chain(&loose).collect();
+    let needed: HashSet<String> = all.iter().step_by(2).map(|(h, _)| h.clone()).collect();
+
+    let report = store.gc_keep(&needed, std::time::Duration::ZERO).unwrap();
+    assert_eq!((report.packed, report.dropped), (6, 6), "{report:?}");
+    assert!(report.bytes_after < report.bytes_before);
+    for (i, (h, data)) in all.iter().enumerate() {
+        if i % 2 == 0 {
+            assert_eq!(&store.read(h).unwrap(), data, "a needed version stays readable");
+        } else {
+            assert_eq!(store.missing(std::slice::from_ref(h)), vec![h.clone()], "an unneeded version is gone");
+        }
+    }
+    assert_eq!(store.pack_indexes().len(), 1, "one pack left");
+    assert!(store.loose_objects().is_empty(), "no loose versions left");
+
+    // nothing more to drop: a normal gc
+    let again = store.gc_keep(&needed, std::time::Duration::ZERO).unwrap();
+    assert_eq!(again.dropped, 0);
+}
+
+#[test]
+fn gc_keep_never_deletes_a_young_version_a_save_may_still_need() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = BlobStore::new(temp.path());
+    let young = versions(&store, 3, "young");
+    let report = store.gc_keep(&HashSet::new(), std::time::Duration::from_secs(3600)).unwrap();
+    assert_eq!(report.dropped, 0);
+    for (h, data) in &young {
+        assert_eq!(&store.read(h).unwrap(), data);
+    }
+}
+
+#[test]
+fn storing_a_version_again_makes_it_young() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = BlobStore::new(temp.path());
+    let (h, data) = versions(&store, 1, "again").remove(0);
+    let file = store.blob_path(&h);
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+    fs::File::options().append(true).open(&file).unwrap().set_modified(old).unwrap();
+    store.store(&data).unwrap();
+    let report = store.gc_keep(&HashSet::new(), std::time::Duration::from_secs(3600)).unwrap();
+    assert_eq!(report.dropped, 0, "a save found it a moment ago");
+    assert_eq!(store.read(&h).unwrap(), data);
+}
+
+#[test]
+fn a_packed_version_reads_back_from_a_folder_whose_name_has_a_colon() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("p");
+    fs::create_dir(&repo).unwrap();
+    assert!(std::process::Command::new("/usr/bin/git").args(["init", "-q"]).current_dir(&repo).status().unwrap().success());
+    // a project's data folder in Tracewise's home: "<name>:<id>"
+    let store = BlobStore::with_git_objects(temp.path().join("tw1:abc").join("objects"), Some(repo.join(".git").join("objects")));
+    let (h, data) = versions(&store, 1, "colon").remove(0);
+    store.gc().unwrap();
+    assert_eq!(store.read(&h).unwrap(), data);
+    assert!(store.missing(std::slice::from_ref(&h)).is_empty());
+}
+
+#[test]
+fn a_packed_version_reads_back_in_a_project_without_git() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = BlobStore::with_git_objects(temp.path().join("data").join("objects"), None);
+    let (h, data) = versions(&store, 1, "nogit").remove(0);
+    store.gc().unwrap();
+    // git runs in the store's folder, outside any repository, as in a project without git
+    assert_eq!(store.read(&h).unwrap(), data);
+    assert!(store.missing(std::slice::from_ref(&h)).is_empty());
+}
+
+#[test]
+fn a_version_git_also_has_is_still_here_after_git_deletes_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let git_objects = temp.path().join("git-objects");
+    // what `git add` leaves behind for content that is never committed
+    let in_git = BlobStore::with_git_objects(git_objects.clone(), None);
+    let hash = in_git.store(b"staged, then replaced\n").unwrap();
+
+    let ours = BlobStore::with_git_objects(temp.path().join("ours"), Some(git_objects.clone()));
+    assert_eq!(ours.store(b"staged, then replaced\n").unwrap(), hash);
+    fs::remove_dir_all(&git_objects).unwrap(); // `git gc --prune`
+    assert_eq!(ours.read(&hash).unwrap(), b"staged, then replaced\n");
+}
+
+#[test]
+fn versions_only_git_holds_are_copied_before_git_can_delete_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("/usr/bin/git").args(args).current_dir(repo).output().unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    // one loose, one in a pack, one binary, one that git never had
+    fs::write(repo.join("packed.txt"), b"in a pack\n").unwrap();
+    fs::write(repo.join("binary.bin"), b"a\0b").unwrap();
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]);
+    git(&["repack", "-adq"]);
+    fs::write(repo.join("loose.txt"), b"loose\n").unwrap();
+    git(&["add", "."]);
+    let store = BlobStore::new(&repo.join(".git/tracewise"));
+    let needed: HashSet<String> = [&b"in a pack\n"[..], b"loose\n", b"a\0b", b"never in git\n"].iter().map(|d| hash_bytes(d)).collect();
+
+    assert_eq!(store.copy_from_git(&needed).unwrap(), 2);
+    assert_eq!(store.copy_from_git(&needed).unwrap(), 0, "nothing left to copy");
+    fs::remove_dir_all(repo.join(".git/objects")).unwrap();
+    assert_eq!(store.read(&hash_bytes(b"in a pack\n")).unwrap(), b"in a pack\n");
+    assert_eq!(store.read(&hash_bytes(b"loose\n")).unwrap(), b"loose\n");
 }

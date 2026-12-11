@@ -67,7 +67,10 @@ pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project
             println!("Agents connected here: {}", selection.connect.join(", "));
         }
         if !left_out.is_empty() {
-            println!("Installed, not connected here: {}. `tracewise agent install <name>` adds one; `tracewise init --agents all` all of them.", left_out.join(", "));
+            println!(
+                "Installed, not connected here: {}. `tracewise agent install <name>` adds one; `tracewise init --agents all` all of them.",
+                left_out.join(", ")
+            );
         }
     }
 }
@@ -108,7 +111,11 @@ fn agents_choice(repo_paths: &RepoPaths, flag: Option<&str>, json: bool, home: &
         (format!("Every agent installed here ({})", join(&installed)), "hooks for each in this project".to_string()),
         ("None for now".to_string(), "`tracewise agent install <name>` adds one later".to_string()),
     ];
-    let picked = crate::ui::choose_here(&format!("Installed here but not used by this project: {}. Which agents should record in it?", others.join(", ")), &options, 0);
+    let picked = crate::ui::choose_here(
+        &format!("Installed here but not used by this project: {}. Which agents should record in it?", others.join(", ")),
+        &options,
+        0,
+    );
     let choice = [Choice::Used, Choice::All, Choice::Nothing][picked.min(2)].clone();
     if crate::ui::confirm(&format!("Use \"{}\" for new projects too?", choice.describe())) {
         crate::cmd_config::set(false, "init.agents", &choice.describe(), true, Some(&repo_paths.work_tree));
@@ -172,7 +179,11 @@ pub(crate) fn run_status(json: bool, repo_paths: &RepoPaths) {
     } else {
         // the same words and columns when piped; the labels and the state only get colour on a terminal
         let label = |l: &str| crate::ui::paint(crate::ui::DIM, l);
-        let state = if watcher_running { crate::ui::paint(crate::ui::GREEN, daemon_status) } else { crate::ui::paint(crate::ui::YELLOW, daemon_status) };
+        let state = if watcher_running {
+            crate::ui::paint(crate::ui::GREEN, daemon_status)
+        } else {
+            crate::ui::paint(crate::ui::YELLOW, daemon_status)
+        };
         println!("{} {}", label("repo:    "), crate::ui::paint(crate::ui::BOLD, &repo_paths.work_tree.display().to_string()));
         println!("{} {}", label("data_dir:"), repo_paths.data_dir().display());
         println!("{} {}", label("profile: "), profile.description());
@@ -253,34 +264,71 @@ pub(crate) fn run_record(json: bool, repo_paths: &RepoPaths, source: String, pat
     }
 }
 
-pub(crate) fn run_gc(json: bool, repo_paths: &RepoPaths) {
-    let data_dir = repo_paths.data_dir();
-    let db_path = data_dir.join("tracewise.db");
-    let mut db_gc_report = None;
-    if db_path.exists() {
-        if let Ok(db) = Database::open(&db_path) {
-            if let Ok(report) = db.gc(Some(&repo_paths.work_tree)) {
-                db_gc_report = Some(report);
+/// The version ids named in records still waiting in the spool (written by an agent's hook, not yet in the database).
+fn spooled_versions(data_dir: &Path) -> std::collections::HashSet<String> {
+    let mut found = std::collections::HashSet::new();
+    for file in fs::read_dir(data_dir.join("spool")).into_iter().flatten().flatten() {
+        let Ok(text) = fs::read_to_string(file.path()) else { continue };
+        for word in text.split(|c: char| !c.is_ascii_hexdigit()) {
+            if word.len() == 40 || word.len() == 64 {
+                found.insert(word.to_ascii_lowercase());
             }
         }
     }
+    found
+}
 
+/// How long a new loose version is safe from `gc`: a save stores its version first and writes its record a moment later.
+fn gc_grace() -> std::time::Duration {
+    let secs = std::env::var("TRACEWISE_GC_GRACE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(3600);
+    std::time::Duration::from_secs(secs)
+}
+
+/// Compacts the database and the version store, deleting the versions no record needs any more (after `forget`, a merge, or
+/// records removed by the command retention). Without a readable database nothing is deleted, only packed.
+pub(crate) fn free_space(repo_paths: &RepoPaths) -> std::io::Result<tracewise_core::blob::GcReport> {
+    let data_dir = repo_paths.data_dir();
+    let db_path = data_dir.join("tracewise.db");
+    let db = if db_path.exists() { Database::open(&db_path).ok() } else { None };
+    let commands_pruned = db.as_ref().and_then(|db| db.gc(Some(&repo_paths.work_tree)).ok()).map(|r| r.commands_pruned);
     let blobs = BlobStore::new(&data_dir);
-    let packed = blobs.gc();
+    let needed = db.as_ref().and_then(|db| db.needed_versions().ok());
+    let packed = match needed {
+        Some(mut needed) => {
+            needed.extend(spooled_versions(&data_dir));
+            blobs.gc_keep(&needed, gc_grace())
+        }
+        None => blobs.gc(),
+    };
     tracewise_platform::private::strip_tree(&data_dir); // git's pack files are read-only for everyone, not private
-    match packed {
-        Ok(mut report) => {
-            if let Some(dbrep) = db_gc_report {
-                report.commands_pruned = Some(dbrep.commands_pruned);
-            }
+    packed.map(|mut r| {
+        r.commands_pruned = commands_pruned;
+        r
+    })
+}
+
+pub(crate) fn run_gc(json: bool, repo_paths: &RepoPaths) {
+    let merged = super::forget::apply_keep_rule(repo_paths);
+    match free_space(repo_paths) {
+        Ok(report) => {
             if json {
-                println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                let mut value = serde_json::to_value(&report).unwrap_or_default();
+                value["kept"] =
+                    merged.iter().map(|d| serde_json::json!({ "what": d.what, "versions": d.versions, "removed": d.removed })).collect();
+                println!("{value}");
             } else {
-                println!("Packed {} object(s): {} bytes -> {} bytes", report.packed, report.bytes_before, report.bytes_after);
-                if let Some(n) = report.commands_pruned {
-                    if n > 0 {
-                        println!("Pruned {n} expired command record(s)");
+                for d in &merged {
+                    match d.removed {
+                        0 => println!("history.keep: {}, {} version(s) let go", d.what, d.versions),
+                        n => println!("history.keep: {}, {n} record(s) deleted", d.what),
                     }
+                }
+                println!("Packed {} object(s): {} bytes -> {} bytes", report.packed, report.bytes_before, report.bytes_after);
+                if report.dropped > 0 {
+                    println!("Deleted {} version(s) no record needs any more", report.dropped);
+                }
+                if let Some(n) = report.commands_pruned.filter(|n| *n > 0) {
+                    println!("Pruned {n} expired command record(s)");
                 }
             }
         }

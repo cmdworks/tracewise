@@ -1,4 +1,5 @@
 //! `tracewise ignore --prune`: removes the history of ignored (or chosen) paths.
+use super::forget::{cutoff, finish, history_bytes, print_folders, print_sizes, unpushed};
 use super::*;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, IsTerminal, Write};
@@ -11,13 +12,37 @@ pub(crate) struct PruneArgs {
     pub backup: Option<String>,
 }
 
-fn fail(msg: &str, code: i32) -> ! {
+pub(super) fn fail(msg: &str, code: i32) -> ! {
     eprintln!("tracewise: {msg}");
     process::exit(code);
 }
 
-fn db_bytes(data_dir: &Path) -> u64 {
-    ["tracewise.db", "tracewise.db-wal"].iter().filter_map(|f| fs::metadata(data_dir.join(f)).ok()).map(|m| m.len()).sum()
+/// Asks on the terminal; without one, `--yes` is required. Exits when the answer is not yes.
+pub(super) fn confirm(yes: bool, question: &str, refused: &str) {
+    if yes {
+        return;
+    }
+    if !std::io::stdin().is_terminal() {
+        fail(&format!("pass --yes to {refused} without a terminal"), 1);
+    }
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut answer);
+    if !answer.trim().eq_ignore_ascii_case("y") {
+        fail(&format!("did not {refused}"), 1);
+    }
+}
+
+/// Writes a copy of the database to `file` (which must not exist) before anything is changed.
+pub(super) fn backup(db: &Database, file: Option<&str>) {
+    let Some(file) = file else { return };
+    if Path::new(file).exists() {
+        fail(&format!("backup file {file} already exists"), 1);
+    }
+    if let Err(e) = db.backup_to(Path::new(file)) {
+        fail(&format!("backup failed, nothing was changed: {e}"), 1);
+    }
 }
 
 /// How many records are under paths that are ignored today (what `tracewise ignore --prune` would remove), for `tracewise doctor`'s alert.
@@ -34,77 +59,49 @@ pub(crate) fn run_prune(json: bool, repo_paths: &RepoPaths, args: PruneArgs) {
     if !args.dry_run && tracewise_core::model::Actor::from_env().is_some_and(|a| a.kind == "agent") {
         fail("refused: agents cannot prune history", 1);
     }
-    let cutoff = args.older_than.as_deref().map(|v| match tracewise_core::db::parse_retention_duration(v) {
-        Some(d) => (tracewise_core::clock::now() - d).to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        None => fail(&format!("invalid --older-than '{v}': use a duration like 30d or 12w"), 2),
-    });
-
+    let before = args.older_than.as_deref().map(cutoff);
     let data_dir = repo_paths.data_dir();
-    let db = match Database::open(&data_dir.join("tracewise.db")) {
-        Ok(d) => d,
-        Err(e) => fail(&format!("failed to open db: {e}"), 1),
-    };
+    let db = Database::open(&data_dir.join("tracewise.db")).unwrap_or_else(|e| fail(&format!("failed to open db: {e}"), 1));
     let mut rules = tracewise_core::ignore_rules::IgnoreRules::load(&repo_paths.work_tree);
     let mut ignored: HashMap<String, bool> = HashMap::new();
     let keys = db.change_keys().unwrap_or_else(|e| fail(&format!("prune failed: {e}"), 1));
-    let mut ids: HashSet<String> = HashSet::new();
-    for (id, path, start) in keys {
-        if cutoff.as_deref().is_some_and(|c| start.as_str() >= c) {
-            continue;
-        }
-        let wanted = if args.paths.is_empty() {
-            *ignored.entry(path.clone()).or_insert_with(|| rules.is_ignored(Path::new(&path)))
-        } else {
-            args.paths.iter().any(|g| tracewise_core::glob_match(g, &path))
-        };
-        if wanted {
-            ids.insert(id);
-        }
-    }
+    let mut ids: HashSet<String> = keys
+        .into_iter()
+        .filter(|(_, path, start)| {
+            before.as_deref().is_none_or(|b| start.as_str() < b)
+                && if args.paths.is_empty() {
+                    *ignored.entry(path.clone()).or_insert_with(|| rules.is_ignored(Path::new(path)))
+                } else {
+                    args.paths.iter().any(|g| tracewise_core::glob_match(g, path))
+                }
+        })
+        .map(|(id, _, _)| id)
+        .collect();
+    // with sharing on, the remote must already hold a record before it is removed here
+    let unpushed = unpushed(&db, repo_paths);
+    let found = ids.len();
+    ids.retain(|id| !unpushed.contains(id));
+    let skipped_unpushed = found - ids.len();
 
-    // With sharing on, the remote must already hold a record before it is removed here
-    let mut skipped_unpushed = 0;
-    if tracewise_core::share::read_tracewiseconfig(&repo_paths.work_tree).is_some() {
-        let pushed = db.pushed_change_ids().unwrap_or_default();
-        let before = ids.len();
-        ids.retain(|id| pushed.contains(id));
-        skipped_unpushed = before - ids.len();
+    let mut selector = if args.paths.is_empty() { "ignored".to_string() } else { format!("--path {}", args.paths.join(" ")) };
+    if let Some(v) = &args.older_than {
+        selector.push_str(&format!(" --older-than {v}"));
     }
-
-    let selector = if args.paths.is_empty() { "ignored".to_string() } else { format!("--path {}", args.paths.join(" ")) };
-    let selector = match &args.older_than {
-        Some(v) => format!("{selector} --older-than {v}"),
-        None => selector,
-    };
     let actor = get_human_actor();
     let actor_name = actor.name.clone().unwrap_or_else(|| actor.kind.clone());
     let forget_state = args.paths.is_empty();
+    let bytes_before = history_bytes(&data_dir);
 
     let preview =
         db.prune_changes(&ids, &actor_name, &selector, forget_state, true).unwrap_or_else(|e| fail(&format!("prune failed: {e}"), 1));
-    let bytes_before = db_bytes(&data_dir);
     let mut report = preview.clone();
     if !args.dry_run && preview.removed > 0 {
-        if !args.yes {
-            if !std::io::stdin().is_terminal() {
-                fail("pass --yes to prune without a terminal", 1);
-            }
-            eprint!("Remove {} record(s) in {} run(s) from the history? This cannot be undone. [y/N] ", preview.removed, preview.gaps);
-            let _ = std::io::stderr().flush();
-            let mut answer = String::new();
-            let _ = std::io::stdin().lock().read_line(&mut answer);
-            if !answer.trim().eq_ignore_ascii_case("y") {
-                fail("not pruned", 1);
-            }
-        }
-        if let Some(file) = &args.backup {
-            if Path::new(file).exists() {
-                fail(&format!("backup file {file} already exists"), 1);
-            }
-            if let Err(e) = db.backup_to(Path::new(file)) {
-                fail(&format!("backup failed, nothing was removed: {e}"), 1);
-            }
-        }
+        confirm(
+            args.yes,
+            &format!("Remove {} record(s) in {} run(s) from the history? This cannot be undone.", preview.removed, preview.gaps),
+            "prune",
+        );
+        backup(&db, args.backup.as_deref());
         report = db
             .prune_changes(&ids, &actor_name, &selector, forget_state, false)
             .unwrap_or_else(|e| fail(&format!("prune failed, nothing was removed: {e}"), 1));
@@ -112,7 +109,8 @@ pub(crate) fn run_prune(json: bool, repo_paths: &RepoPaths, args: PruneArgs) {
             eprintln!("tracewise: pruned, but compacting the database failed: {e}");
         }
     }
-    let bytes_after = if args.dry_run { bytes_before } else { db_bytes(&data_dir) };
+    drop(db);
+    let bytes_after = finish(repo_paths, args.dry_run || report.removed == 0, bytes_before);
 
     if json {
         println!(
@@ -126,15 +124,9 @@ pub(crate) fn run_prune(json: bool, repo_paths: &RepoPaths, args: PruneArgs) {
     }
     let verb = if args.dry_run { "Would remove" } else { "Removed" };
     println!("{verb} {} record(s) in {} run(s) ({selector})", report.removed, report.gaps);
-    let mut folders: Vec<_> = report.folders.iter().collect();
-    folders.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-    for (name, n) in folders.iter().take(10) {
-        println!("  {n:>8}  {name}");
-    }
+    print_folders(&report.folders);
     if skipped_unpushed > 0 {
         println!("Skipped {skipped_unpushed} record(s) not pushed to the remote yet");
     }
-    if !args.dry_run && report.removed > 0 {
-        println!("Database: {bytes_before} bytes -> {bytes_after} bytes");
-    }
+    print_sizes(args.dry_run, report.removed, bytes_before, bytes_after);
 }

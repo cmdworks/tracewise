@@ -36,11 +36,23 @@ impl Database {
         sorted_paths.dedup();
 
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        // whatever happens inside, the transaction ends: an error that left it open would fail every later call of a long-lived process
+        let result = self.acquire_all_in_tx(&sorted_paths, holder, intent_ids, ttl_secs);
+        self.conn.execute_batch(if matches!(result, Ok(None)) { "COMMIT" } else { "ROLLBACK" })?;
+        result
+    }
 
+    fn acquire_all_in_tx(
+        &self,
+        sorted_paths: &[String],
+        holder: &Actor,
+        intent_ids: &HashMap<String, Option<String>>,
+        ttl_secs: u64,
+    ) -> Result<Option<LockRecord>> {
         let now_str = crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
         // Check all paths first
-        for p in &sorted_paths {
+        for p in sorted_paths {
             let mut stmt = self.conn.prepare("SELECT path, holder, since, expires, intent FROM locks WHERE path = ?1")?;
             let mut rows = stmt.query(params![p])?;
             if let Some(row) = rows.next()? {
@@ -59,25 +71,23 @@ impl Database {
                         _ => false,
                     };
                     if !(same_session && same_name) {
-                        let conflict =
-                            LockRecord { path: row.get(0)?, holder: existing_holder, since: row.get(2)?, expires, intent: row.get(4)? };
-                        self.conn.execute_batch("ROLLBACK")?;
-                        return Ok(Some(conflict));
+                        return Ok(Some(LockRecord {
+                            path: row.get(0)?,
+                            holder: existing_holder,
+                            since: row.get(2)?,
+                            expires,
+                            intent: row.get(4)?,
+                        }));
                     }
                 }
             }
         }
 
         // All paths free or owned by this session: acquire all
-        for p in &sorted_paths {
+        for p in sorted_paths {
             let intent_id = intent_ids.get(p).and_then(|opt| opt.as_deref());
-            if let Err(e) = self.acquire_lock_in_tx(p, holder, intent_id, ttl_secs) {
-                self.conn.execute_batch("ROLLBACK")?;
-                return Err(e);
-            }
+            self.acquire_lock_in_tx(p, holder, intent_id, ttl_secs)?;
         }
-
-        self.conn.execute_batch("COMMIT")?;
         Ok(None)
     }
 

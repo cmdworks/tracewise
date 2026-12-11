@@ -154,7 +154,10 @@ pub(crate) fn run_doctor(json: bool, repo_paths: &RepoPaths) {
             println!("tracewise: {}: {w}", crate::ui::paint(crate::ui::YELLOW, "warning"));
         }
         for p in &stuck {
-            println!("tracewise: {}: {p} is immutable with no live lock; run `tracewise lock release --all` to clear", crate::ui::paint(crate::ui::YELLOW, "warning"));
+            println!(
+                "tracewise: {}: {p} is immutable with no live lock; run `tracewise lock release --all` to clear",
+                crate::ui::paint(crate::ui::YELLOW, "warning")
+            );
         }
         if let Some(a) = attribution.as_ref().filter(|a| a["changes"].as_u64().unwrap_or(0) > 0) {
             let total = a["changes"].as_u64().unwrap_or(1).max(1);

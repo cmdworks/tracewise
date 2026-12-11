@@ -88,3 +88,15 @@ fn an_exported_key_imports_elsewhere_and_a_forged_one_is_refused() {
     assert!(import_key(b.path(), &forged, false).is_err());
     assert!(export_key(TempDir::new().unwrap().path(), None).is_err());
 }
+
+#[test]
+fn a_damaged_key_file_is_an_error_and_is_left_as_it_is() {
+    let d = tempfile::tempdir().unwrap();
+    let ring = d.path().join("share-keys.json");
+    fs::write(&ring, "").unwrap();
+    assert!(ensure_key(d.path()).is_err());
+    assert!(add_new_key(d.path()).is_err());
+    assert_eq!(fs::read_to_string(&ring).unwrap(), "", "nothing was written over it");
+    fs::remove_file(&ring).unwrap();
+    assert!(ensure_key(d.path()).is_ok(), "a missing file still starts a ring");
+}

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// (key, default, allowed values or a description, env variable that overrides it)
-const KEYS: [(&str, &str, &str, Option<&str>); 8] = [
+const KEYS: [(&str, &str, &str, Option<&str>); 10] = [
     ("profile.name", "core", "core | full", Some("TRACEWISE_PROFILE")),
     ("reasons.mode", "warn", "off | warn | enforce", Some("TRACEWISE_REASONS")),
     ("capture.mode", "full", "full | agents", Some("TRACEWISE_CAPTURE")),
@@ -12,6 +12,8 @@ const KEYS: [(&str, &str, &str, Option<&str>); 8] = [
     ("storage.secrets", "hash", "hash | store", None),
     ("durability.level", "full", "full | normal", None),
     ("init.agents", "used", "used | all | none | claude,codex,gemini,antigravity,cursor", None),
+    ("history.keep", "all", "all | <age>:<task|session|day|hour|N steps|window|lastN>,... (e.g. 7d:100,30d:task,180d:last5)", None),
+    ("history.gc_above", "off", "off | <n>mb | <n>gb (then `doctor --gc` runs by itself at most once a day)", None),
 ];
 
 fn valid(key: &str, v: &str) -> bool {
@@ -25,6 +27,8 @@ fn valid(key: &str, v: &str) -> bool {
         "storage.secrets" => matches!(v, "hash" | "store"),
         "durability.level" => matches!(v, "full" | "normal"),
         "init.agents" => crate::detect::Choice::parse(v).is_ok(),
+        "history.keep" => crate::cmd_history::forget::parse_keep(v).is_ok(),
+        "history.gc_above" => v == "off" || ((v.ends_with("mb") || v.ends_with("gb")) && num(&v[..v.len() - 2])),
         _ => false,
     }
 }

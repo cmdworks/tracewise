@@ -91,10 +91,13 @@ Needs the `coordination` profile.
 | Command | |
 |---|---|
 | `tracewise doctor --verify` | check that no record was altered or removed |
-| `tracewise doctor --gc` | pack stored versions and clean up |
+| `tracewise doctor --gc` | pack stored versions, delete the ones no record needs, apply `history.keep` |
 | `tracewise doctor --rebuild` | rebuild the database from the batches |
 | `tracewise ignore <patterns…>` | stop recording paths (writes `.tracewiseignore`) |
 | `tracewise ignore --prune [--dry-run]` | remove the history of ignored paths (`--path`, `--older-than`, `--yes`, `--backup`) |
+| `tracewise forget [ids…] [--path] [--older-than] [--actor] [--intent] [--session] [--command]` | delete records to make the history smaller (`--dry-run`, `--yes`, `--backup`) |
+| `tracewise forget --keep-last N [--older-than 7d]` | each file keeps only its newest N records; older lines show as forgotten in blame |
+| `tracewise forget --merge task\|session\|day\|hour\|<N>\|<window> [--older-than 30d]` | keep every record but only the first and last version of each run of a file's records; see [history size](configuration.md#history-size) |
 | `tracewise config get [key]` / `set [--global] <key> <value>` | read or change settings |
 | `tracewise completions zsh\|bash\|fish` | print Tab completion for your shell (`tracewise completions zsh > ~/.zfunc/_tracewise`) |
 | `tracewise capture repos` | repositories the watcher follows, with sizes |
@@ -131,11 +134,12 @@ Every command has a short name (`tracewise l` is `tracewise log`), and the commo
 | `--grep` | `-g` | `log` |
 | `--group` | `-G` | `log` |
 | `--at` | `-t` | `blame`, `restore` |
-| `--dry-run` | `-n` | `undo`, `ignore --prune` |
-| `--yes` | `-y` | `ignore --prune` |
-| `--path` | `-p` | `ignore --prune` |
-| `--older-than` | `-o` | `ignore --prune` |
-| `--backup` | `-b` | `ignore --prune` |
+| `--dry-run` | `-n` | `undo`, `ignore --prune`, `forget` |
+| `--yes` | `-y` | `ignore --prune`, `forget` |
+| `--path` | `-p` | `ignore --prune`, `forget` |
+| `--older-than` | `-o` | `ignore --prune`, `forget` |
+| `--backup` | `-b` | `ignore --prune`, `forget` |
+| `--merge` | `-m` | `forget` |
 | `--all` | `-a` | `doctor` |
 
 ## Exit codes

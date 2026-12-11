@@ -31,7 +31,8 @@ pub fn parse_retention_duration(v: &str) -> Option<chrono::Duration> {
         'w' => Some(chrono::Duration::weeks(n)),
         'm' => Some(chrono::Duration::days(n * 30)),
         'y' => Some(chrono::Duration::days(n * 365)),
-        _ => Some(chrono::Duration::days(n)),
+        // an unknown unit ("1s") is an error, not silently days
+        _ => None,
     }
 }
 

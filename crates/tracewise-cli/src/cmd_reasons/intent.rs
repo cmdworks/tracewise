@@ -79,7 +79,12 @@ pub(crate) fn run_intent(json: bool, repo_paths: &RepoPaths, action: IntentActio
 }
 
 pub(crate) fn run_pending(json: bool, repo_paths: &RepoPaths) {
-    crate::util::print_history_list(json, repo_paths, |db| db.list_pending_changes(), |item| format!("{} {} ({})", item.id, item.path, item.actor));
+    crate::util::print_history_list(
+        json,
+        repo_paths,
+        |db| db.list_pending_changes(),
+        |item| format!("{} {} ({})", item.id, item.path, item.actor),
+    );
 }
 
 #[cfg(test)]

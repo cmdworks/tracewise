@@ -1,7 +1,15 @@
 //! Adding reasons after the fact: note command.
 use super::super::*;
 
-pub(crate) fn run_note(json: bool, repo_paths: &RepoPaths, last: Option<String>, change_id: Option<String>, why: Option<String>, short_ok: bool, auto: bool) {
+pub(crate) fn run_note(
+    json: bool,
+    repo_paths: &RepoPaths,
+    last: Option<String>,
+    change_id: Option<String>,
+    why: Option<String>,
+    short_ok: bool,
+    auto: bool,
+) {
     let db_path = repo_paths.data_dir().join("tracewise.db");
     if !db_path.exists() {
         eprintln!("tracewise: not initialized; run tracewise init first");

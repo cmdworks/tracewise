@@ -60,7 +60,9 @@ impl Choice {
             list => {
                 let names: Vec<String> = list.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
                 match names.iter().find(|n| !AGENTS.iter().any(|(a, _, _)| a == n)) {
-                    Some(bad) => Err(format!("unknown agent `{bad}`: use used, all, none, or a list of {}", AGENTS.map(|a| a.0).join(", "))),
+                    Some(bad) => {
+                        Err(format!("unknown agent `{bad}`: use used, all, none, or a list of {}", AGENTS.map(|a| a.0).join(", ")))
+                    }
                     None if names.is_empty() => Err("empty list".to_string()),
                     None => Ok(Choice::List(names)),
                 }
@@ -139,7 +141,8 @@ impl Probe {
     /// Whether some entry of `dir` (in the home folder) starts with `prefix`.
     fn home_entry(&self, dir: &str, prefix: &str) -> bool {
         !self.home.as_os_str().is_empty()
-            && std::fs::read_dir(self.home.join(dir)).is_ok_and(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with(prefix)))
+            && std::fs::read_dir(self.home.join(dir))
+                .is_ok_and(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with(prefix)))
     }
 }
 
@@ -155,7 +158,8 @@ pub(crate) struct Editor {
 
 pub(crate) fn editors(p: &Probe) -> Vec<Editor> {
     let vscode_ext = p.home_entry(".vscode/extensions", "cmdworks.tracewise-");
-    let zed_ext = p.home_has("Library/Application Support/Zed/extensions/installed/tracewise") || p.home_has(".local/share/zed/extensions/installed/tracewise");
+    let zed_ext = p.home_has("Library/Application Support/Zed/extensions/installed/tracewise")
+        || p.home_has(".local/share/zed/extensions/installed/tracewise");
     vec![
         Editor {
             id: "vscode",
@@ -163,7 +167,12 @@ pub(crate) fn editors(p: &Probe) -> Vec<Editor> {
             installed: p.app("Visual Studio Code.app") || p.program("code").is_some() || p.home_has(".vscode"),
             extension: Some(vscode_ext),
         },
-        Editor { id: "cursor", label: "Cursor", installed: p.app("Cursor.app") || p.home_has(".cursor"), extension: p.home_entry(".cursor/extensions", "cmdworks.tracewise-").then_some(true).or(Some(false)) },
+        Editor {
+            id: "cursor",
+            label: "Cursor",
+            installed: p.app("Cursor.app") || p.home_has(".cursor"),
+            extension: p.home_entry(".cursor/extensions", "cmdworks.tracewise-").then_some(true).or(Some(false)),
+        },
         Editor { id: "windsurf", label: "Windsurf", installed: p.app("Windsurf.app") || p.home_has(".codeium/windsurf"), extension: None },
         Editor {
             id: "zed",
@@ -176,9 +185,8 @@ pub(crate) fn editors(p: &Probe) -> Vec<Editor> {
 
 /// The `code` command of VS Code: on the PATH, or inside the application (where the "Install code command" step puts it when that was not done).
 pub(crate) fn vscode_cli(p: &Probe) -> Option<PathBuf> {
-    p.program("code").or_else(|| {
-        p.apps.iter().map(|a| a.join("Visual Studio Code.app/Contents/Resources/app/bin/code")).find(|c| c.is_file())
-    })
+    p.program("code")
+        .or_else(|| p.apps.iter().map(|a| a.join("Visual Studio Code.app/Contents/Resources/app/bin/code")).find(|c| c.is_file()))
 }
 
 /// A packaged extension to install: the one given, else one next to the program or in `~/.tracewise/vsix`, the newest by name.
@@ -205,7 +213,9 @@ pub(crate) fn print_found(p: &Probe) {
     for e in found.iter().filter(|e| e.installed) {
         let note = match e.extension {
             Some(true) => paint(GREEN, "extension installed"),
-            Some(false) if e.id == "vscode" || e.id == "zed" => paint(DIM, &format!("extension not installed: tracewise editors {}", e.id)),
+            Some(false) if e.id == "vscode" || e.id == "zed" => {
+                paint(DIM, &format!("extension not installed yet: tracewise editors {} --apply", e.id))
+            }
             Some(false) => paint(DIM, "uses the VS Code extension (install it in the editor)"),
             None => paint(DIM, "no extension; agents there connect through `tracewise agent mcp windsurf`"),
         };
@@ -214,7 +224,10 @@ pub(crate) fn print_found(p: &Probe) {
     let names: Vec<&str> = AGENTS.iter().filter(|a| agents.contains(&a.0)).map(|a| a.1).collect();
     if !names.is_empty() {
         println!("    {:<12} {}", "Agents", names.join(", "));
-        println!("    {}", paint(DIM, "`tracewise init` connects Claude Code and only the agents a project uses; `--agents all` does all of them"));
+        println!(
+            "    {}",
+            paint(DIM, "`tracewise init` connects Claude Code and only the agents a project uses; `--agents all` does all of them")
+        );
     }
     if !found.iter().any(|e| e.installed) && names.is_empty() {
         println!("    {}", paint(DIM, "no editor or coding agent found: Tracewise still works from the terminal"));
@@ -301,7 +314,11 @@ mod tests {
         fs::write(d.path().join("other.vsix"), "c").unwrap();
         assert_eq!(find_vsix(None, &[d.path().to_path_buf()]), Some(d.path().join("tracewise-vscode-0.0.2-beta.vsix")));
         assert_eq!(find_vsix(Some(&d.path().join("other.vsix")), &[]), Some(d.path().join("other.vsix")));
-        assert_eq!(find_vsix(Some(&d.path().join("missing.vsix")), &[d.path().to_path_buf()]), None, "a file that was named but is not there is not replaced by another");
+        assert_eq!(
+            find_vsix(Some(&d.path().join("missing.vsix")), &[d.path().to_path_buf()]),
+            None,
+            "a file that was named but is not there is not replaced by another"
+        );
         assert_eq!(find_vsix(None, &[]), None);
     }
 

@@ -135,13 +135,20 @@ pub(crate) fn inconsistencies(s: &State) -> Vec<String> {
     use tracewise_core::capture::CaptureMode;
     let mut out = Vec::new();
     if s.daemon && s.mode == CaptureMode::Agents {
-        out.push("capture.mode is `agents` but a watcher is installed or running: it records everything, so the mode and the watcher disagree".to_string());
+        out.push(
+            "capture.mode is `agents` but a watcher is installed or running: it records everything, so the mode and the watcher disagree"
+                .to_string(),
+        );
     }
     if !s.daemon && s.mode == CaptureMode::Full {
-        out.push("capture.mode is `full` but no watcher is installed: edits made by other programs are only found by the quick scan".to_string());
+        out.push(
+            "capture.mode is `full` but no watcher is installed: edits made by other programs are only found by the quick scan".to_string(),
+        );
     }
     if s.daemon && !s.watcher_running {
-        out.push("the watcher is installed but not running (`tracewise capture daemon start`); its gap is found by the quick scan".to_string());
+        out.push(
+            "the watcher is installed but not running (`tracewise capture daemon start`); its gap is found by the quick scan".to_string(),
+        );
     }
     out
 }
@@ -151,8 +158,11 @@ pub(crate) fn plan(p: &Preset, s: &State) -> Vec<String> {
     use tracewise_core::capture::CaptureMode;
     let mut steps = Vec::new();
     match p.terminal {
-        Some(true) if !s.terminal => steps.push("terminal: on (add Tracewise's lines to your shell startup files; shims and the git wrapper become active)".to_string()),
-        Some(false) if s.terminal => steps.push("terminal: off (remove Tracewise's lines from your shell startup files; the programs stay installed)".to_string()),
+        Some(true) if !s.terminal => steps
+            .push("terminal: on (add Tracewise's lines to your shell startup files; shims and the git wrapper become active)".to_string()),
+        Some(false) if s.terminal => {
+            steps.push("terminal: off (remove Tracewise's lines from your shell startup files; the programs stay installed)".to_string())
+        }
         _ => {}
     }
     match p.daemon {
@@ -201,7 +211,11 @@ pub(crate) fn apply(env: &Env, p: &Preset, live: bool) -> Result<Vec<String>, St
 }
 
 fn on_off(b: bool) -> &'static str {
-    if b { "on" } else { "off" }
+    if b {
+        "on"
+    } else {
+        "off"
+    }
 }
 
 /// `tracewise capture`: the current preset and each layer.
@@ -234,14 +248,36 @@ pub(crate) fn print_status(env: &Env, presets: &[Preset], warnings: &[String], j
             None => paint(ACCENT, "custom") + " (no preset matches what is installed)",
         }
     );
-    row(s.terminal, "terminal", format!("{}  {}", on_off(s.terminal), paint(DIM, "the command shims and the terminal hook: wrapped and typed commands are recorded")));
+    row(
+        s.terminal,
+        "terminal",
+        format!(
+            "{}  {}",
+            on_off(s.terminal),
+            paint(DIM, "the command shims and the terminal hook: wrapped and typed commands are recorded")
+        ),
+    );
     row(
         s.daemon,
         "daemon",
         format!(
             "{}  {}",
             on_off(s.daemon),
-            paint(DIM, &format!("the background watcher{}", if s.daemon { if s.watcher_running { " (running)" } else { " (not running)" } } else { "" }))
+            paint(
+                DIM,
+                &format!(
+                    "the background watcher{}",
+                    if s.daemon {
+                        if s.watcher_running {
+                            " (running)"
+                        } else {
+                            " (not running)"
+                        }
+                    } else {
+                        ""
+                    }
+                )
+            )
         ),
     );
     // the mode is a setting, not a layer: a dot, not a tick
@@ -251,7 +287,14 @@ pub(crate) fn print_status(env: &Env, presets: &[Preset], warnings: &[String], j
         format!(
             "{}  {}",
             s.mode.name(),
-            paint(DIM, if s.mode == tracewise_core::capture::CaptureMode::Full { "capture.mode: the watcher records everything" } else { "capture.mode: no watcher; a quick scan finds other edits" })
+            paint(
+                DIM,
+                if s.mode == tracewise_core::capture::CaptureMode::Full {
+                    "capture.mode: the watcher records everything"
+                } else {
+                    "capture.mode: no watcher; a quick scan finds other edits"
+                }
+            )
         ),
     );
     if s.hooks.is_empty() {
@@ -259,7 +302,12 @@ pub(crate) fn print_status(env: &Env, presets: &[Preset], warnings: &[String], j
     } else {
         row(true, "hooks", s.hooks.join(", "));
     }
-    println!("  {} {}  {}", paint(DIM, "–"), paint(BOLD, &format!("{:<9}", "editor")), paint(DIM, "—    an editor extension runs inside the editor and works with every preset"));
+    println!(
+        "  {} {}  {}",
+        paint(DIM, "–"),
+        paint(BOLD, &format!("{:<9}", "editor")),
+        paint(DIM, "—    an editor extension runs inside the editor and works with every preset")
+    );
     for p in &problems {
         println!("{}", crate::ui::warn_line(p));
     }
@@ -289,7 +337,12 @@ pub(crate) fn print_list(env: &Env, presets: &[Preset], warnings: &[String], jso
             .filter_map(|(n, v)| v.map(|v| format!("{n} {}", on_off(v))))
             .collect::<Vec<_>>()
             .join(", ");
-        println!("{}{}  ({layers}){}", if now.as_deref() == Some(&p.name) { "* " } else { "  " }, p.name, if p.built_in { "" } else { "  [yours]" });
+        println!(
+            "{}{}  ({layers}){}",
+            if now.as_deref() == Some(&p.name) { "* " } else { "  " },
+            p.name,
+            if p.built_in { "" } else { "  [yours]" }
+        );
         println!("    {}", p.description);
     }
     for w in warnings {

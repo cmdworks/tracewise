@@ -51,9 +51,33 @@ fn the_current_preset_is_worked_out_from_what_is_installed_and_follows_setup() {
     assert!(!none.terminal && !none.daemon);
     assert_eq!(current(&presets, &none).unwrap().name, "agents", "nothing installed is the agents preset");
     // plain `setup` with a login item is `full`; the preset is not stored anywhere, so it just follows
-    crate::setup::setup_in(&env, &SetupOptions { login: Login::Yes, start: false, shell_rc: true, terminal: true, live: false, profile: "core".into(), capture: None }).unwrap();
+    crate::setup::setup_in(
+        &env,
+        &SetupOptions {
+            login: Login::Yes,
+            start: false,
+            shell_rc: true,
+            terminal: true,
+            live: false,
+            profile: "core".into(),
+            capture: None,
+        },
+    )
+    .unwrap();
     assert_eq!(current(&presets, &probe(&env)).unwrap().name, "full");
-    crate::setup::setup_in(&env, &SetupOptions { login: Login::No, start: false, shell_rc: true, terminal: true, live: false, profile: "core".into(), capture: Some(CaptureMode::Agents) }).unwrap();
+    crate::setup::setup_in(
+        &env,
+        &SetupOptions {
+            login: Login::No,
+            start: false,
+            shell_rc: true,
+            terminal: true,
+            live: false,
+            profile: "core".into(),
+            capture: Some(CaptureMode::Agents),
+        },
+    )
+    .unwrap();
     assert_eq!(current(&presets, &probe(&env)).unwrap().name, "balanced");
 }
 
@@ -66,10 +90,18 @@ fn applying_a_preset_leaves_layers_and_capture_mode_agreeing_in_every_direction(
         apply(&env, p, false).unwrap();
         let s = probe(&env);
         assert_eq!(current(&presets, &s).map(|p| p.name.as_str()), Some(name), "after applying {name}");
-        assert!(plan(p, &s).iter().all(|step| step.contains("start the watcher")), "nothing left to do but start a watcher that tests do not start: {:?}", plan(p, &s));
+        assert!(
+            plan(p, &s).iter().all(|step| step.contains("start the watcher")),
+            "nothing left to do but start a watcher that tests do not start: {:?}",
+            plan(p, &s)
+        );
         let problems = inconsistencies(&s);
         assert!(problems.iter().all(|p| p.contains("not running")), "{name}: {problems:?}");
-        assert_eq!(s.mode, if p.daemon == Some(true) { CaptureMode::Full } else { CaptureMode::Agents }, "{name}: capture.mode follows the daemon layer");
+        assert_eq!(
+            s.mode,
+            if p.daemon == Some(true) { CaptureMode::Full } else { CaptureMode::Agents },
+            "{name}: capture.mode follows the daemon layer"
+        );
     }
 }
 

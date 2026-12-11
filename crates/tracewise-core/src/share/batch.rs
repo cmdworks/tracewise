@@ -90,14 +90,27 @@ pub fn ensure_companion_repo(remote_url: &str, remote_dir: &Path) -> io::Result<
     Ok(())
 }
 
+const FETCHED_FILE: &str = "fetched-refs.json";
+
 pub(crate) fn copy_remote_batches(remote_dir: &Path, data_dir: &Path) -> io::Result<()> {
+    let mut fetched: std::collections::BTreeMap<String, String> =
+        fs::read_to_string(data_dir.join(FETCHED_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    // the batches folder was emptied on purpose or by accident: look at everything again
+    if fs::read_dir(data_dir.join("batches")).is_ok_and(|mut d| d.next().is_none()) {
+        fetched.clear();
+    }
     let refs_out = run_git(remote_dir, &["for-each-ref", "--format=%(refname)", "refs/heads/tracewise/device/", "refs/tracewise/device/"])?;
     for branch_ref in String::from_utf8_lossy(&refs_out.stdout).lines() {
         let branch_ref = branch_ref.trim();
         if branch_ref.is_empty() {
             continue;
         }
-        let rev_out = run_git(remote_dir, &["rev-list", "--reverse", branch_ref])?;
+        // only what is new since the last fetch of this ref: asking about every old commit again grows with all the history
+        let tip = git_rev_parse(remote_dir, branch_ref);
+        let seen = fetched.get(branch_ref).cloned();
+        let range = seen.as_ref().map_or(branch_ref.to_string(), |last| format!("{last}..{branch_ref}"));
+        let rev_out = run_git(remote_dir, &["rev-list", "--reverse", &range])
+            .or_else(|_| run_git(remote_dir, &["rev-list", "--reverse", branch_ref]))?; // the old tip is gone (the device started over)
         for commit in String::from_utf8_lossy(&rev_out.stdout).lines() {
             let commit = commit.trim();
             if commit.is_empty() {
@@ -126,7 +139,12 @@ pub(crate) fn copy_remote_batches(remote_dir: &Path, data_dir: &Path) -> io::Res
             }
             fs::rename(&staging, &batch_dir)?;
         }
+        if let Some(tip) = tip {
+            fetched.insert(branch_ref.to_string(), tip);
+        }
     }
+    // a lost note only means the next fetch looks at everything again
+    let _ = tracewise_platform::private::write(data_dir.join(FETCHED_FILE), serde_json::to_string(&fetched).unwrap_or_default());
     Ok(())
 }
 

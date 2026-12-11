@@ -29,6 +29,12 @@ impl Database {
         Ok(map)
     }
 
+    /// The highest line slot `path` has used (0 for none): the next record takes the one after it. One index lookup, however
+    /// long the file's history is.
+    pub fn max_file_change_seq(&self, path: &str) -> Result<u32> {
+        self.conn.query_row("SELECT COALESCE(MAX(change_seq), 0) FROM file_changes WHERE path = ?1", params![path], |r| r.get(0))
+    }
+
     /// Stores a file's `LineMap` and its associated `file_changes` entries.
     pub fn set_file_line_map(&mut self, path: &str, line_map: &LineMap, changes: &[(u32, &str)]) -> Result<()> {
         self.conn.execute_batch("SAVEPOINT sp_set_line_map")?;

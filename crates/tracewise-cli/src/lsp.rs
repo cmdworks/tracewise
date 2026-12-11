@@ -102,7 +102,17 @@ struct Filters {
     ignore: Vec<String>,
 }
 
-const BUILT_IN_IGNORE: [&str; 9] = ["*.lock", "package-lock.json", "**/target/**", "**/node_modules/**", "**/dist/**", "**/.git/**", "*.min.js", "*.map", "**/__pycache__/**"];
+const BUILT_IN_IGNORE: [&str; 9] = [
+    "*.lock",
+    "package-lock.json",
+    "**/target/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.git/**",
+    "*.min.js",
+    "*.map",
+    "**/__pycache__/**",
+];
 
 impl Filters {
     fn parse(options: &Value) -> Self {
@@ -111,7 +121,12 @@ impl Filters {
         if let Some(list) = options["askIgnore"].as_array() {
             ignore.extend(list.iter().filter_map(Value::as_str).map(String::from));
         }
-        Self { min_chars: count("askMinChars"), min_lines: count("askMinLines"), ignore_whitespace: options["askIgnoreWhitespace"].as_bool().unwrap_or(true), ignore }
+        Self {
+            min_chars: count("askMinChars"),
+            min_lines: count("askMinLines"),
+            ignore_whitespace: options["askIgnoreWhitespace"].as_bool().unwrap_or(true),
+            ignore,
+        }
     }
 
     /// The automatic reason for a change that is not worth a question, or None when it is.
@@ -376,6 +391,11 @@ impl Server {
                 let mut changes: Vec<String> = Vec::new();
                 for row in json["stats"].as_array().into_iter().flatten() {
                     let Some(id) = row["id"].as_str() else { continue };
+                    // a save made while an agent was editing is the agent's to explain (its after_edit brings the reason): the
+                    // person is asked only about their own changes. A `tracewise` too old to say whose a change is: asked.
+                    if row["actor"]["kind"].as_str().is_some_and(|k| k != "human") {
+                        continue;
+                    }
                     match self.filters.skip_reason(row["path"].as_str().unwrap_or(""), row["op"].as_str().unwrap_or(""), &row["stats"]) {
                         Some(reason) => self.auto_note(&path, id, &reason),
                         None => changes.push(id.to_string()),
@@ -383,7 +403,10 @@ impl Server {
                 }
                 // an older `tracewise` that reports no sizes: every change is asked about
                 if json["stats"].is_null() {
-                    changes = json["changes"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect()).unwrap_or_default();
+                    changes = json["changes"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
                 }
                 self.maybe_ask(path, changes);
             }
@@ -403,7 +426,9 @@ impl Server {
     /// Writes the file the reason is typed in (in the project's data folder, so nothing lands in the project) and asks the editor
     /// to open it. False when that was not possible (the caller falls back to a terminal).
     fn open_why_file(&mut self, path: &Path, changes: &[String]) -> bool {
-        let Some(dir) = self.cli(path, &["status"], self.blame_timeout).and_then(|(_, j)| j).and_then(|j| j["data_dir"].as_str().map(PathBuf::from)) else {
+        let Some(dir) =
+            self.cli(path, &["status"], self.blame_timeout).and_then(|(_, j)| j).and_then(|j| j["data_dir"].as_str().map(PathBuf::from))
+        else {
             return false;
         };
         let file = dir.join("why.md");
@@ -435,7 +460,8 @@ impl Server {
             return false;
         };
         let Some(project_file) = pending["file"].as_str().map(PathBuf::from) else { return false };
-        let changes: Vec<String> = pending["changes"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect()).unwrap_or_default();
+        let changes: Vec<String> =
+            pending["changes"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect()).unwrap_or_default();
         let text = std::fs::read_to_string(&saved).unwrap_or_default();
         // the first line is the comment this server wrote, even if the person typed into it
         let body = match text.trim_start().strip_prefix("<!--") {
@@ -524,7 +550,8 @@ impl Server {
         let id = format!("tracewise-why-{}", self.next_question);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let same = self.last_reason.as_ref().map(|r| format!("{SAME}{r}"));
-        let actions: Vec<Value> = same.iter().map(String::as_str).chain(REASONS).chain([SKIP, MUTE]).map(|t| json!({ "title": t })).collect();
+        let actions: Vec<Value> =
+            same.iter().map(String::as_str).chain(REASONS).chain([SKIP, MUTE]).map(|t| json!({ "title": t })).collect();
         self.outbox.push(json!({
             "jsonrpc": "2.0", "id": id, "method": "window/showMessageRequest",
             "params": { "type": 3, "message": format!("Tracewise: why did {name} change?"), "actions": actions },
@@ -562,7 +589,12 @@ impl Server {
                 return;
             }
             if let Some(script) = terminal_script(&self.program, &path, &changes) {
-                let _ = std::process::Command::new("osascript").args(["-e", &script]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+                let _ = std::process::Command::new("osascript")
+                    .args(["-e", &script])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
             }
             return;
         }
@@ -583,7 +615,11 @@ impl Server {
         full.extend(args.iter().map(std::ffi::OsString::from));
         full.push("--json".into());
         let answer = run_with_timeout(&self.program, &full, timeout);
-        log_line(&format!("run {:?} -> {}", args, answer.as_ref().map_or("no answer (timeout or not started)".to_string(), |a| format!("exit {:?}", a.code))));
+        log_line(&format!(
+            "run {:?} -> {}",
+            args,
+            answer.as_ref().map_or("no answer (timeout or not started)".to_string(), |a| format!("exit {:?}", a.code))
+        ));
         let answer = answer?;
         Some((answer.code, serde_json::from_slice(&answer.stdout).ok()))
     }
@@ -661,7 +697,12 @@ fn terminal_script(program: &Path, file: &Path, changes: &[String]) -> Option<St
     if !cfg!(target_os = "macos") || changes.iter().any(|c| !c.chars().all(|ch| ch.is_ascii_alphanumeric())) {
         return None;
     }
-    let mut shell = format!("printf 'why? '; read r; [ -n \"$r\" ] && for c in {}; do {} -C {} note \"$c\" \"$r\"; done; exit", changes.join(" "), shell_quote(&program.to_string_lossy()), shell_quote(&file.parent()?.to_string_lossy()));
+    let mut shell = format!(
+        "printf 'why? '; read r; [ -n \"$r\" ] && for c in {}; do {} -C {} note \"$c\" \"$r\"; done; exit",
+        changes.join(" "),
+        shell_quote(&program.to_string_lossy()),
+        shell_quote(&file.parent()?.to_string_lossy())
+    );
     shell = shell.replace('\\', "\\\\").replace('"', "\\\"");
     Some(format!("tell application \"Terminal\" to activate\ntell application \"Terminal\" to do script \"{shell}\""))
 }
@@ -710,6 +751,7 @@ fn who(actor: &Actor) -> String {
         "human" => actor.name.clone().unwrap_or_else(|| "someone".into()),
         "agent" => actor.name.clone().unwrap_or_else(|| "an agent".into()),
         "baseline" => "before Tracewise".into(),
+        "forgotten" => "older history (forgotten)".into(),
         "ambiguous" => "unclear who".into(),
         _ => "unknown".into(),
     }
@@ -836,7 +878,12 @@ fn log_line(text: &str) {
         return;
     };
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-        let _ = writeln!(f, "{} pid={} {text}", tracewise_core::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), std::process::id());
+        let _ = writeln!(
+            f,
+            "{} pid={} {text}",
+            tracewise_core::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            std::process::id()
+        );
     }
 }
 
@@ -929,7 +976,13 @@ pub(crate) fn serve_live(server: &mut Server, mut input: impl BufRead + Send + '
     pump(
         server,
         |wait| match wait {
-            Some(wait) => rx.recv_timeout(wait).unwrap_or_else(|e| if matches!(e, std::sync::mpsc::RecvTimeoutError::Timeout) { Next::Tick } else { Next::End }),
+            Some(wait) => rx.recv_timeout(wait).unwrap_or_else(|e| {
+                if matches!(e, std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    Next::Tick
+                } else {
+                    Next::End
+                }
+            }),
             None => rx.recv().unwrap_or(Next::End),
         },
         output,

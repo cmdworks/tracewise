@@ -22,8 +22,6 @@ pub(crate) struct ModifiedFile {
     pub change: Change,
     /// Only the mode changed (`chmod`): the lines are left alone.
     pub meta_only: bool,
-    pub before_bytes: Option<Vec<u8>>,
-    pub after_bytes: Vec<u8>,
 }
 
 pub(crate) struct RenameMatch {
@@ -171,13 +169,15 @@ fn scan_disk_files(
                 let change =
                     stamp.change(ctx.db, &path_str, default_op, true, (hunks, Some(known.blob.clone()), Some(current_hash.clone())));
 
-                modified.push(ModifiedFile { change, before_bytes, after_bytes: bytes, meta_only: mode_only });
+                // the versions are in the blob store: kept there, not in memory, until the commit (a big first scan would hold them all)
+                modified.push(ModifiedFile { change, meta_only: mode_only });
                 files_to_update.push(FileRecord { path: path_str, blob: current_hash, size, mtime_ns });
             } else {
                 files_to_update.push(FileRecord { path: path_str, blob: current_hash, size, mtime_ns });
             }
         } else {
-            created.push(CreatedFile { path: path_str, hash: current_hash, bytes, mtime_ns, size });
+            ctx.blobs.store(&bytes)?;
+            created.push(CreatedFile { path: path_str, hash: current_hash, bytes: Vec::new(), mtime_ns, size });
         }
     }
 
@@ -309,17 +309,19 @@ fn commit_repo_changes(
                 db.insert_change(&m.change).map_err(|e| io::Error::other(e.to_string()))?;
                 result_ids.push(m.change.id.clone());
             } else {
-                record_modify(db, &mut result_ids, &m.change, m.before_bytes.as_deref(), &m.after_bytes)?;
+                let before = m.change.before.as_deref().and_then(|h| blobs.read(h).ok());
+                let after = m.change.after.as_deref().and_then(|h| blobs.read(h).ok()).unwrap_or_default();
+                record_modify(db, &mut result_ids, &m.change, before.as_deref(), &after)?;
             }
         }
         for (i, c) in changes.created.into_iter().enumerate() {
             if changes.matched_created.contains(&i) {
                 continue;
             }
-            blobs.store(&c.bytes)?;
-            let hunks = super::hunks_of(None, &c.bytes, c.size);
+            let bytes = blobs.read(&c.hash).unwrap_or_default(); // empty for a file over the size limit: hashed, never stored
+            let hunks = super::hunks_of(None, &bytes, c.size);
             let change = stamp.change(db, &c.path, "create", false, (hunks, None, Some(c.hash.clone())));
-            record_create(db, &mut result_ids, &change, &c.bytes)?;
+            record_create(db, &mut result_ids, &change, &bytes)?;
             files_to_update.push(FileRecord { path: c.path, blob: c.hash, size: c.size, mtime_ns: c.mtime_ns });
         }
         for (del_idx, (del_path, del_hash)) in changes.deleted.into_iter().enumerate() {

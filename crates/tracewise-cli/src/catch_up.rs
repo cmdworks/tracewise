@@ -39,8 +39,22 @@ fn now_ms() -> u128 {
 /// Records what changed since the last look, when this project has no live watcher. Returns how many changes it recorded;
 /// 0 when it was skipped, and on any error (it never makes the command or the hook it rides on fail).
 pub(crate) fn catch_up(repo: &RepoPaths, trigger: Trigger) -> usize {
+    // a command can wait for the one-time copy of old versions; a prompt must not
+    if trigger == Trigger::Command {
+        rescue(repo);
+    }
     let by_agent = Actor::from_env().is_some_and(|a| a.kind == "agent");
     catch_up_with(repo, trigger, capture_mode(&repo.work_tree), util::is_daemon_running(), by_agent, now_ms())
+}
+
+fn rescue(repo: &RepoPaths) {
+    let data_dir = repo.data_dir();
+    let db_path = data_dir.join("tracewise.db");
+    if db_path.is_file() && !data_dir.join("objects").join(".own_copies").exists() {
+        if let Ok(db) = Database::open(&db_path) {
+            let _ = tracewise_core::rescue_versions(&data_dir, &db);
+        }
+    }
 }
 
 /// `by_agent`: the process was started by an agent. An agent reading the history does not record on its own: what it would

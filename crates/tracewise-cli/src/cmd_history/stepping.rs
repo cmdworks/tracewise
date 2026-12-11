@@ -5,7 +5,7 @@
 //! single command (an agent may not undo a person's change, a conflict is refused) and records its own step. The first refusal
 //! stops the run; what was done stays recorded, and the output says how far it got.
 use super::*;
-use tracewise_core::steps::{self, Action, Kind};
+use tracewise_core::steps::{self, Action};
 
 pub(crate) enum Mode {
     Back(usize),
@@ -33,8 +33,14 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
         for step in list.iter_mut() {
             if let Some(c) = by_id.get(step.id.as_str()) {
                 let read = |h: &Option<String>| h.as_deref().and_then(|h| blobs.read(h).ok());
-                let (before, after) = (read(&c.before), read(&c.after));
-                step.hunks = tracewise_core::diff::changed_lines(before.as_deref(), after.as_deref());
+                // a merged step has lost a version: its recorded line ranges are the best there is
+                let none_or_read = |h: &Option<String>| match h {
+                    None => Some(None),
+                    Some(_) => read(h).map(Some),
+                };
+                if let (Some(before), Some(after)) = (none_or_read(&c.before), none_or_read(&c.after)) {
+                    step.hunks = tracewise_core::diff::changed_lines(before.as_deref(), after.as_deref());
+                }
             }
         }
     }
@@ -70,7 +76,9 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
         let step = list.iter().find(|s| &s.id == id);
         // a redo puts back the changes its undo took back: name those
         let of = match (a, step) {
-            (Action::Redo(_), Some(u)) => u.reverses.iter().filter_map(|r| list.iter().find(|s| &s.id == r)).map(|s| s.n).collect::<Vec<_>>(),
+            (Action::Redo(_), Some(u)) => {
+                u.reverses.iter().filter_map(|r| list.iter().find(|s| &s.id == r)).map(|s| s.n).collect::<Vec<_>>()
+            }
             _ => Vec::new(),
         };
         serde_json::json!({ "action": verb, "change": id, "step": step.map(|s| s.n), "path": step.map(|s| s.path.clone()), "of_steps": of })
@@ -99,7 +107,11 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
             for a in &actions {
                 println!("would {}", plan_line(a));
             }
-            println!("{} step{} would be recorded; a conflict is reported when its step runs", actions.len(), if actions.len() == 1 { "" } else { "s" });
+            println!(
+                "{} step{} would be recorded; a conflict is reported when its step runs",
+                actions.len(),
+                if actions.len() == 1 { "" } else { "s" }
+            );
         }
         return;
     }
@@ -123,9 +135,12 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
         let out = cmd.output();
         let (ok, message) = match out {
             Ok(o) if o.status.success() => {
-                let stdout = String::from_utf8_lossy(&o.stdout).to_string();
                 // `undo --redo` says "nothing to do" with a zero status when it could put nothing back
-                let nothing = matches!(action, Action::Redo(_)) && !stdout.contains("\"redone\":[\"");
+                let redone = |o: &std::process::Output| {
+                    serde_json::from_slice::<serde_json::Value>(&o.stdout)
+                        .is_ok_and(|v| v["redone"].as_array().is_some_and(|r| !r.is_empty()))
+                };
+                let nothing = matches!(action, Action::Redo(_)) && !redone(&o);
                 (!nothing, if nothing { "nothing could be put back".to_string() } else { String::new() })
             }
             Ok(o) => (false, String::from_utf8_lossy(&o.stderr).trim().to_string()),
@@ -160,7 +175,6 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
     if failed.is_some() {
         process::exit(1);
     }
-    let _ = Kind::Change; // the kinds are part of the plan's vocabulary; nothing else to do with them here
 }
 
 /// `undo #7 src/parser.rs` or `redo #10 (puts back #9 src/parser.rs)`.
@@ -169,7 +183,8 @@ fn plan_line(a: &serde_json::Value) -> String {
     let step = a["step"].as_u64().map(|n| format!("#{n}")).unwrap_or_else(|| "?".to_string());
     let path = a["path"].as_str().unwrap_or("");
     if verb == "redo" {
-        let of: Vec<String> = a["of_steps"].as_array().map(|v| v.iter().filter_map(|n| n.as_u64()).map(|n| format!("#{n}")).collect()).unwrap_or_default();
+        let of: Vec<String> =
+            a["of_steps"].as_array().map(|v| v.iter().filter_map(|n| n.as_u64()).map(|n| format!("#{n}")).collect()).unwrap_or_default();
         format!("redo {step} {path} (puts back {})", if of.is_empty() { "an undone change".to_string() } else { of.join(", ") })
     } else {
         format!("undo {step} {path}")

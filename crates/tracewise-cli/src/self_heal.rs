@@ -124,6 +124,7 @@ pub(crate) fn on_sweep(repo: &RepoPaths, db: &Database) {
         heartbeat(repo, db, pid);
     }
     repair_hooks(repo, db, &crate::cmd_agents::home_dir());
+    let _ = tracewise_core::rescue_versions(&repo.data_dir(), db);
 }
 
 #[cfg(test)]

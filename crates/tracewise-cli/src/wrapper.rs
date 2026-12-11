@@ -68,7 +68,7 @@ pub fn run_git_wrapper(git_args: &[String]) {
 
     let (actor, confidence) = determine_git_actor(&db);
 
-    let subcmd = git_args.iter().find(|a| !a.starts_with('-')).map(|s| s.as_str()).unwrap_or("");
+    let subcmd = tracewise_git::read_only::find_subcommand(git_args).map_or("", |(s, _)| s);
 
     let (_branch, head) = get_git_info(&repo_paths);
     let scan_opts = ScanOptions {

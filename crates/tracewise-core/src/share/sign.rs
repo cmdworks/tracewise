@@ -32,8 +32,14 @@ fn key_path() -> PathBuf {
 /// This device's key, created on first use.
 fn signing_key() -> io::Result<SigningKey> {
     let path = key_path();
-    if let Some(seed) = fs::read_to_string(&path).ok().and_then(|t| hex_to::<32>(t.trim())) {
-        return Ok(SigningKey::from_bytes(&seed));
+    match fs::read_to_string(&path) {
+        Ok(t) => {
+            // a key file that cannot be read is never replaced: a new key would no longer match the pinned one
+            let seed = hex_to::<32>(t.trim()).ok_or_else(|| bad(format!("{} is damaged; restore it from a backup", path.display())))?;
+            return Ok(SigningKey::from_bytes(&seed));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
     }
     let mut seed = [0u8; 32];
     getrandom::getrandom(&mut seed).map_err(|e| io::Error::other(format!("no random numbers: {e}")))?;

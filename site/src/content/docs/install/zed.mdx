@@ -5,9 +5,15 @@ description: "Install the Tracewise extension in Zed from GitHub, or build the W
 
 import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
 
-Hover a line to see who changed it and why, and get a popup with one-click reasons after a save. It calls the command line, so [install that first](/tracewise/install/cli/). The extension is not in Zed's extension list yet, so install it as a dev extension. Zed compiles it to WebAssembly itself, which needs Rust from [rustup](https://rustup.rs).
+Hover a line to see who changed it and why, and get a popup with one-click reasons after a save. Zed's agent gets Tracewise's tools too, so its edits are recorded as its own, with a reason. The extension uses the [command line](/tracewise/install/cli/) on your PATH and downloads it from the release when it is missing (hover and saves work then; agent hooks need the full install). The extension is not in Zed's extension list yet. `tracewise setup` installs the prebuilt extension from the release of the same version, so no Rust is needed; the other ways below are for building it yourself.
 
 ## Install
+
+```bash
+tracewise editors zed --apply
+```
+
+It downloads `tracewise-zed-<version>.tar.gz` from the release, checks its checksum, unpacks it as Zed's `tracewise` extension and also adds the "Tracewise: why" task and key. Restart Zed afterwards. `tracewise setup` installs the extension (not the task or key) when it finds Zed without it; `--no-editors` skips that. To build it yourself instead:
 
 <Tabs>
   <TabItem label="From GitHub">
@@ -40,6 +46,20 @@ tracewise editors zed
 ```
 
 It shows the task, key binding and settings for asking why after a save, and can write them for you.
+
+## What the extension may do
+
+It asks Zed for one capability: downloading from `github.com/cmdworks/tracewise`, used only when `tracewise` is not on your PATH. The download is checked against the release's `.sha256`. To forbid it, set `granted_extension_capabilities` in Zed's settings without `download_file`, for example:
+
+```json
+{ "granted_extension_capabilities": [] }
+```
+
+With Tracewise installed, nothing changes when the download is forbidden.
+
+## Zed's agent
+
+Nothing to set up: the extension starts `tracewise mcp --agent zed` for the agent. It calls `before_edit` with a reason and `after_edit` when done, and `tracewise log` shows those edits as `zed`'s. You no longer need `tracewise agent mcp zed`.
 
 ## Check it works
 

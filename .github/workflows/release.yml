@@ -122,9 +122,41 @@ jobs:
           name: vscode
           path: vsix/*
 
+  zed:
+    name: Zed extension
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - name: Package with Zed's own extension tool
+        run: |
+          # the tool Zed's extensions repository uses; it adds what Zed needs to load the wasm
+          wget --quiet "https://zed-extension-cli.nyc3.digitaloceanspaces.com/$ZED_EXTENSION_CLI_SHA/x86_64-unknown-linux-gnu/zed-extension"
+          chmod +x zed-extension
+          ./zed-extension --source-dir editors/zed --output-dir zed-out --scratch-dir zed-scratch
+          ls -la zed-out
+        env:
+          ZED_EXTENSION_CLI_SHA: 9ee3c503a4bbbc6b4a0f8a789acca4871d773223
+      - name: Name and checksum the extension
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p zed
+          out="zed/tracewise-zed-$version.tar.gz"
+          cp zed-out/archive.tar.gz "$out"
+          tar -tzf "$out" | grep -q extension.wasm
+          tar -tzf "$out" | grep -q extension.toml
+          (cd zed && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zed
+          path: zed/*
+
   publish:
     name: Publish
-    needs: [build, desktop, vscode]
+    needs: [build, desktop, vscode, zed]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

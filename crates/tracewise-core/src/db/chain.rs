@@ -61,24 +61,26 @@ impl Database {
     /// Ids of the changes whose stored text version (`after`, when the change has line hunks) is gone from the blob store.
     /// Hash-only files (big, binary, links) never have hunks and are not expected there.
     pub fn changes_with_missing_blobs(&self, blobs: &crate::blob::BlobStore) -> Result<Vec<String>> {
-        let changes = self.all_changes_in_insert_order()?;
-        let mut by_blob: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+        let mut by_blob: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
         // another device's change may come from a `summary` batch, which never carries intermediate contents: not a loss here
         let me = crate::get_device_id();
-        for c in changes.iter().filter(|c| !c.hunks.is_empty() && c.device == me) {
-            if let Some(after) = c.after.as_deref() {
-                by_blob.entry(after).or_default().push(&c.id);
+        // a version a merge let go is gone on purpose
+        let thinned = self.thinned()?;
+        let mut stmt = self.conn.prepare("SELECT id, after FROM changes WHERE hunks != '[]' AND after IS NOT NULL AND device = ?1")?;
+        for row in stmt.query_map([&me], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, after) = row?;
+            if !thinned.get(&id).is_some_and(|t| t.after) {
+                by_blob.entry(after).or_default().push(id);
             }
         }
-        let hashes: Vec<String> = by_blob.keys().map(|h| h.to_string()).collect();
-        let mut ids: Vec<String> =
-            blobs.missing(&hashes).iter().flat_map(|h| by_blob[h.as_str()].iter().map(|id| id.to_string())).collect();
+        let hashes: Vec<String> = by_blob.keys().cloned().collect();
+        let mut ids: Vec<String> = blobs.missing(&hashes).iter().flat_map(|h| by_blob[h.as_str()].clone()).collect();
         ids.sort();
         Ok(ids)
     }
 
     pub fn verify_hash_chain(&self) -> Result<VerifyReport> {
-        let changes = self.all_changes_in_insert_order()?;
+        let changes = self.chain_rows()?;
 
         if changes.is_empty() {
             return Ok(VerifyReport { ok: true, changes: 0, first_bad: None });
@@ -145,7 +147,8 @@ impl Database {
                             ch.intent = Some(intent.id);
                         }
                     }
-                    if self.insert_change_imported(&ch)? {
+                    // a scan made since may already have recorded a newer version of the file: this one must not set it back
+                    if self.insert_change_imported(&ch)? && !self.has_newer_change_of_path(&ch.path, &ch.time.start, &ch.id)? {
                         if let Some(ref after_hash) = ch.after {
                             let _ = self.set_file(&FileRecord {
                                 path: ch.path.clone(),

@@ -27,9 +27,16 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
     ),
     (
         "Say why",
-        &[("note", "Say why, after the fact or before editing"), ("run", "Run a command under a reason"), ("pending", "Changes that have no reason yet")],
+        &[
+            ("note", "Say why, after the fact or before editing"),
+            ("run", "Run a command under a reason"),
+            ("pending", "Changes that have no reason yet"),
+        ],
     ),
-    ("Go back", &[("undo", "Take back a change, a task or an actor's work (--redo puts it back)"), ("restore", "Put a whole file back as it was")]),
+    (
+        "Go back",
+        &[("undo", "Take back a change, a task or an actor's work (--redo puts it back)"), ("restore", "Put a whole file back as it was")],
+    ),
     (
         "Choose what records",
         &[
@@ -37,11 +44,16 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
             ("agent", "Connect coding agents (hooks and skills)"),
             ("editors", "Set up an editor (Zed)"),
             ("ignore", "Stop recording paths; --prune removes their history"),
+            ("forget", "Make the history smaller: delete or merge records"),
         ],
     ),
     (
         "Team and coordination",
-        &[("share", "Share history between machines"), ("lock", "See and release file locks"), ("jobs", "Background work that agents started")],
+        &[
+            ("share", "Share history between machines"),
+            ("lock", "See and release file locks"),
+            ("jobs", "Background work that agents started"),
+        ],
     ),
     ("Settings", &[("config", "Read or change settings"), ("completions", "Tab completion for your shell")]),
 ];
@@ -164,7 +176,9 @@ pub enum Commands {
         agents: Option<String>,
     },
     /// Show the status of the project, or with a path who holds that file and who changed it lately
-    #[command(after_help = "Examples:\n  tracewise status\n  tracewise status src/main.rs\n  tracewise status src/main.rs --limit 3 --json")]
+    #[command(
+        after_help = "Examples:\n  tracewise status\n  tracewise status src/main.rs\n  tracewise status src/main.rs --limit 3 --json"
+    )]
     #[command(visible_alias = "st")]
     Status {
         #[arg(help = "A file, relative to the repository: show its lock and its latest changes")]
@@ -209,8 +223,13 @@ pub enum Commands {
             help = "full: a background watcher records every change; agents: nothing runs in the background (ask asks once, full without a terminal)"
         )]
         capture: String,
-        #[arg(long, help = "A capture preset (agents, balanced, full, or one of yours; see `tracewise capture list`): chosen from a menu when left out in a terminal")]
+        #[arg(
+            long,
+            help = "A capture preset (agents, balanced, full, or one of yours; see `tracewise capture list`): chosen from a menu when left out in a terminal"
+        )]
         preset: Option<String>,
+        #[arg(long = "no-editors", help = "Do not install the VS Code and Zed extensions it finds")]
+        no_editors: bool,
     },
     /// Remove what `tracewise setup` installed and the agents' user-scope hooks (project histories stay)
     Uninstall {
@@ -245,7 +264,12 @@ pub enum Commands {
         session: Option<String>,
         #[arg(short = 'u', long, help = "Show every change, not a run of old minor edits as one line")]
         unfold: bool,
-        #[arg(long, allow_hyphen_values = true, default_value = "1d", help = "Show a run of minor edits (automatic reasons like `whitespace`) older than this as one line; 0 folds all")]
+        #[arg(
+            long,
+            allow_hyphen_values = true,
+            default_value = "1d",
+            help = "Show a run of minor edits (automatic reasons like `whitespace`) older than this as one line; 0 folds all"
+        )]
         fold_after: String,
     },
     /// Show details and diff of a change
@@ -324,7 +348,11 @@ pub enum Commands {
         redo: bool,
         #[arg(long, value_name = "N", help = "Go back N steps, one undo recorded per change taken back; with --redo, go forward N steps")]
         steps: Option<usize>,
-        #[arg(long, value_name = "STEP", help = "Jump so the project is as it was after this step number (`log` shows them); 0 is before every change")]
+        #[arg(
+            long,
+            value_name = "STEP",
+            help = "Jump so the project is as it was after this step number (`log` shows them); 0 is before every change"
+        )]
         to: Option<usize>,
         #[arg(
             long,
@@ -352,7 +380,12 @@ pub enum Commands {
         patterns: Vec<String>,
         #[arg(long, help = "Remove the history of ignored (or chosen) paths and keep the chain verifiable")]
         prune: bool,
-        #[arg(short = 'p', long = "path", requires = "prune", help = "With --prune: prune this path glob instead of the ignored paths (repeatable)")]
+        #[arg(
+            short = 'p',
+            long = "path",
+            requires = "prune",
+            help = "With --prune: prune this path glob instead of the ignored paths (repeatable)"
+        )]
         paths: Vec<String>,
         #[arg(short = 'o', long, requires = "prune", help = "With --prune: only records older than this (e.g. 90d, 12w)")]
         older_than: Option<String>,
@@ -361,6 +394,48 @@ pub enum Commands {
         #[arg(short = 'y', long, requires = "prune", help = "With --prune: do not ask for confirmation (required without a terminal)")]
         yes: bool,
         #[arg(short = 'b', long, requires = "prune", help = "With --prune: write a copy of the database to this file first")]
+        backup: Option<String>,
+    },
+    /// Make the history smaller: delete records, or merge runs of them (every record stays; the file versions inside a run go)
+    #[command(
+        after_help = "Examples:\n  tracewise forget --older-than 180d --dry-run\n  tracewise forget --path 'build/**' --yes\n  tracewise forget --actor codex --older-than 30d\n  tracewise forget <change id> <change id>\n  tracewise forget --keep-last 5 --older-than 7d    # each file keeps its newest 5 records (and this week)\n  tracewise forget --merge task --dry-run          # older than 30 days unless --older-than says otherwise\n  tracewise forget --merge day --older-than 90d --yes\n  tracewise forget --merge 100 --older-than 7d       # one version every 100 steps of each file\n  tracewise forget --merge 6h --older-than 14d       # one version per file per 6 hours\n\nDeleting cannot be undone; `doctor --verify` still passes afterwards. Merging keeps every record, its reason and who\nmade it, but a merged step can only be undone or restored together with the rest of its run."
+    )]
+    Forget {
+        #[arg(help = "Change ids to delete")]
+        ids: Vec<String>,
+        #[arg(short = 'p', long = "path", help = "Only records of files matching this glob (repeatable)")]
+        paths: Vec<String>,
+        #[arg(short = 'o', long, help = "Only records older than this (e.g. 90d, 12w); with --merge the default is 30d")]
+        older_than: Option<String>,
+        #[arg(short = 'a', long, help = "Only records by this actor (a name like codex, or a kind like human)")]
+        actor: Option<String>,
+        #[arg(short = 'i', long, help = "Only records of this task (intent id)")]
+        intent: Option<String>,
+        #[arg(short = 'S', long, help = "Only records of this session id")]
+        session: Option<String>,
+        #[arg(short = 'c', long, help = "Only records of this command id")]
+        command: Option<String>,
+        #[arg(
+            short = 'm',
+            long,
+            value_name = "BY",
+            conflicts_with = "ids",
+            help = "Merge instead of delete: keep one version at each end of a run of a file's records by one actor. BY is task, session, day, hour, a number of steps (100: a version every 100 steps of the file) or a time window (6h, 2d, 1w)"
+        )]
+        merge: Option<String>,
+        #[arg(
+            short = 'k',
+            long,
+            value_name = "N",
+            conflicts_with_all = ["ids", "merge"],
+            help = "Delete all but the newest N records of each file (the files themselves stay as they are)"
+        )]
+        keep_last: Option<usize>,
+        #[arg(short = 'n', long, help = "Print what would happen without changing anything")]
+        dry_run: bool,
+        #[arg(short = 'y', long, help = "Do not ask for confirmation (required without a terminal)")]
+        yes: bool,
+        #[arg(short = 'b', long, help = "Write a copy of the database to this file first")]
         backup: Option<String>,
     },
     /// Watcher daemon management
@@ -394,7 +469,12 @@ pub enum Commands {
     Mcp {
         #[arg(long, help = "The agent's name, as it should appear in the history (default: the client's own name)")]
         agent: Option<String>,
-        #[arg(long, hide = true, default_value_t = 30, help = "Seconds of quiet, with a task open, before its changes are recorded for the agent (0: never)")]
+        #[arg(
+            long,
+            hide = true,
+            default_value_t = 30,
+            help = "Seconds of quiet, with a task open, before its changes are recorded for the agent (0: never)"
+        )]
         settle: u64,
     },
     /// Which layers record live (terminal, background watcher) and named presets of them: `capture`, `capture list`, `capture use <name>`
@@ -407,7 +487,10 @@ pub enum Commands {
     Editors {
         #[arg(value_parser = ["zed", "vscode"], help = "The editor")]
         editor: String,
-        #[arg(long, help = "Write the files instead of printing them (a backup of each existing file is kept); for vscode, install the extension")]
+        #[arg(
+            long,
+            help = "Write the files instead of printing them (a backup of each existing file is kept); for vscode, install the extension"
+        )]
         apply: bool,
         #[arg(long, help = "For vscode: the packaged extension (default: one next to this program or in ~/.tracewise/vsix)")]
         vsix: Option<PathBuf>,
@@ -421,7 +504,11 @@ pub enum Commands {
         write: bool,
         #[arg(long, help = "With --settings: open Zed's settings.json in Zed")]
         open: bool,
-        #[arg(long, value_delimiter = ',', help = "When the popup shows: pause (default), every-save, interval, leave, manual (a list: whichever comes first)")]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "When the popup shows: pause (default), every-save, interval, leave, manual (a list: whichever comes first)"
+        )]
         when: Vec<String>,
         #[arg(long, help = "Seconds without a save before the popup (pause)")]
         after: Option<f64>,
@@ -501,7 +588,11 @@ pub enum Commands {
         agent: Option<String>,
         #[arg(long, hide = true, help = "Session ID")]
         session: Option<String>,
-        #[arg(long, hide = true, help = "A short label chosen from a list (an editor's buttons): skips the length check made for typed reasons")]
+        #[arg(
+            long,
+            hide = true,
+            help = "A short label chosen from a list (an editor's buttons): skips the length check made for typed reasons"
+        )]
         label: bool,
         #[arg(long, hide = true, help = "An automatic reason (an editor skipping the question): never replaces a reason a person gave")]
         auto: bool,
@@ -529,7 +620,9 @@ pub enum Commands {
         action: ShareAction,
     },
     /// Print the completions for a shell, so the commands and options complete when you press Tab
-    #[command(after_help = "Examples:\n  tracewise completions zsh > ~/.zfunc/_tracewise\n  tracewise completions bash > /usr/local/etc/bash_completion.d/tracewise\n  tracewise completions fish > ~/.config/fish/completions/tracewise.fish")]
+    #[command(
+        after_help = "Examples:\n  tracewise completions zsh > ~/.zfunc/_tracewise\n  tracewise completions bash > /usr/local/etc/bash_completion.d/tracewise\n  tracewise completions fish > ~/.config/fish/completions/tracewise.fish"
+    )]
     Completions {
         #[arg(value_parser = ["bash", "zsh", "fish", "elvish", "powershell"], help = "The shell")]
         shell: String,
@@ -710,16 +803,8 @@ pub enum LockAction {
 
 #[derive(Debug, Clone)]
 pub enum IntentAction {
-    Add {
-        why: String,
-        task: Option<String>,
-        agent: Option<String>,
-        session: Option<String>,
-        paths: Vec<String>,
-    },
-    List {
-        session: Option<String>,
-    },
+    Add { why: String, task: Option<String>, agent: Option<String>, session: Option<String>, paths: Vec<String> },
+    List { session: Option<String> },
 }
 
 #[derive(Subcommand, Debug, Clone)]

@@ -5,9 +5,19 @@ description: "Install the Tracewise extension in VS Code, Cursor, Windsurf or An
 
 import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
 
-Blame at the end of each line, a hover with the reason, a status bar item, and your saves recorded as yours. It works in VS Code and in editors built on it (Cursor, Windsurf, Antigravity). It calls the command line, so [install that first](/tracewise/install/cli/). Marketplace publishing is pending, so install the file from the release.
+Blame at the end of each line, a hover with the reason, a status bar item, and your saves recorded as yours. It works in VS Code and in editors built on it (Cursor, Windsurf, Antigravity). It calls the command line, so [install that first](/tracewise/install/cli/). Marketplace publishing is pending. `tracewise setup` installs it for you from the release of the same version; the steps below are for doing it by hand.
 
 ## Install
+
+The quickest way, with the command line installed:
+
+```bash
+tracewise editors vscode --apply
+```
+
+It downloads the `.vsix` of your version from the release, checks its checksum and installs it with VS Code's own `code` command. `tracewise setup` does this by itself when it finds VS Code without the extension (`--no-editors` skips it).
+
+By hand:
 
 <Steps>
 1. Download [tracewise-vscode-0.0.1-beta.vsix](https://github.com/cmdworks/tracewise/releases/download/v0.0.1-beta/tracewise-vscode-0.0.1-beta.vsix).

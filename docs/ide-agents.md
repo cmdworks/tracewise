@@ -33,7 +33,7 @@ Editors: `cursor`, `vscode` (Copilot agent mode), `windsurf`, `cline`, `roo`, `c
 | Cline | its MCP Servers panel | `.clinerules/tracewise.md` | `cline` |
 | Roo Code | `.roo/mcp.json` | `.roo/rules/tracewise.md` | `roo` |
 | Continue | `.continue/mcpServers/tracewise.yaml` | `.continue/rules/tracewise.md` | `continue` |
-| Zed | `settings.json`, `context_servers` | `.rules` | `zed` |
+| Zed | nothing to do: the Tracewise extension for Zed provides the server (or `settings.json`, `context_servers`, without it) | `.rules` (optional: the server sends the same instructions at start) | `zed` |
 
 The rules file is short on purpose (the agent reads it every turn): it tells the agent to call `before_edit` before editing and `after_edit` when done.
 

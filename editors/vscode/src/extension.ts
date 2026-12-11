@@ -9,6 +9,7 @@ import { check, run, type Result } from "./cli.ts";
 import { actorLabel, groupRuns, isChangeId, type BlameRow } from "./format.ts";
 import { debouncedPerKey, pathToRecord } from "./save.ts";
 import { viewOf, type State } from "./status.ts";
+import { Pages, pagePath, SCHEME } from "./readonly.ts";
 
 const READ_TIMEOUT_MS = 3000;
 const RECORD_TIMEOUT_MS = 10_000;
@@ -35,6 +36,16 @@ export function activate(context: vscode.ExtensionContext): void {
     backgroundColor: "rgba(240, 178, 92, 0.07)",
   });
   context.subscriptions.push(output, bar, decoration, markDecoration);
+
+  // diffs and line histories open as read-only pages: closing one never asks to save it
+  const pages = new Pages();
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(SCHEME, { provideTextDocumentContent: (uri) => pages.get(uri.path) }));
+  async function showPage(title: string, kind: "diff" | "json", text: string, focus: boolean): Promise<void> {
+    const at = pagePath(title, kind);
+    pages.put(at, text);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme: SCHEME, path: at }));
+    await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside, preserveFocus: !focus });
+  }
 
   // The quick "why?" after a save: a few status bar buttons that go away by themselves. Nothing is modal and nothing waits for it.
   const askItems = Array.from({ length: 7 }, (_, i) => vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000 - i));
@@ -302,8 +313,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!r.ok) return void vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
     const c = r.json as { actor: BlameRow["actor"]; op: string; path: string; why: string | null; diff?: string };
     const head = [`# ${actorLabel(c.actor)} · ${c.op} ${c.path}`, c.why ? `# why: ${c.why}` : "# no reason given", `# change ${id}`, "", ""].join("\n");
-    const doc = await vscode.workspace.openTextDocument({ language: "diff", content: head + (c.diff ?? "(no diff recorded for this change)") });
-    await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
+    await showPage(`${path.basename(c.path)} · ${actorLabel(c.actor)} · ${id.slice(-6)}`, "diff", head + (c.diff ?? "(no diff recorded for this change)"), false);
   }
 
   async function addReason(arg: Row | string | undefined): Promise<void> {
@@ -418,8 +428,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!at) return void vscode.window.showInformationMessage("Tracewise: no recorded change for this line (save the file first if you have edited it).");
       const r = await run(["why", `${at.file}:${at.line}`], { program: program(), cwd: folderOf(at.file), timeoutMs: READ_TIMEOUT_MS });
       if (!r.ok) return void vscode.window.showWarningMessage(`Tracewise: ${r.message}`);
-      const doc = await vscode.workspace.openTextDocument({ language: "json", content: JSON.stringify(r.json, null, 2) });
-      await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+      await showPage(`${path.basename(at.file)} line ${at.line} · why`, "json", JSON.stringify(r.json, null, 2), true);
     }),
     vscode.commands.registerCommand("tracewise.undoChange", async () => {
       const at = lineChange();

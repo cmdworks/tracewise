@@ -30,8 +30,11 @@ pub(crate) fn fish_block(env: &Env, terminal: bool) -> String {
     let root = root_text(env);
     let export = if root == "$HOME/.tracewise" { String::new() } else { format!("set -gx TRACEWISE_HOME \"{root}\"\n") };
     // without the terminal layer: the programs are on PATH (agent hooks call `tracewise`), and no shims, no terminal hook
-    let (dirs, hook) =
-        if terminal { (format!("\"{root}/shims\" \"{root}/bin\""), "if status is-interactive\n    tracewise shell init fish | source\nend\n") } else { (format!("\"{root}/bin\""), "") };
+    let (dirs, hook) = if terminal {
+        (format!("\"{root}/shims\" \"{root}/bin\""), "if status is-interactive\n    tracewise shell init fish | source\nend\n")
+    } else {
+        (format!("\"{root}/bin\""), "")
+    };
     format!(
         "{BLOCK_START}\n# managed by `tracewise setup`; `tracewise uninstall` removes this file\n{export}for d in {dirs}\n    contains -- $d $PATH; or set -gx PATH $d $PATH\nend\n{hook}{BLOCK_END}\n"
     )
@@ -87,26 +90,26 @@ pub(crate) fn is_legacy_line(line: &str) -> bool {
         || t.contains("tracewise shell init zsh")
 }
 
-/// `text` without the marked block and without legacy lines.
+/// `text` without the marked block and without legacy lines. A start marker with no end marker (a hand edit) takes only itself:
+/// the lines after it are the person's.
 pub(crate) fn strip_tracewise(text: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
-    let mut inside = false;
+    // the lines of a block, dropped only once its end marker shows up
+    let mut block: Option<Vec<&str>> = None;
     for line in text.lines() {
         if line.trim() == BLOCK_START {
-            inside = true;
-            continue;
-        }
-        if inside {
+            out.extend(block.replace(Vec::new()).into_iter().flatten());
+        } else if let Some(held) = &mut block {
             if line.trim() == BLOCK_END {
-                inside = false;
+                block = None;
+            } else {
+                held.push(line);
             }
-            continue;
+        } else if !is_legacy_line(line) {
+            out.push(line);
         }
-        if is_legacy_line(line) {
-            continue;
-        }
-        out.push(line);
     }
+    out.extend(block.into_iter().flatten());
     while out.last().is_some_and(|l| l.trim().is_empty()) {
         out.pop();
     }
@@ -224,7 +227,8 @@ pub fn setup_in(env: &Env, opts: &SetupOptions) -> Result<Manifest, String> {
     let mut backup = previous.as_ref().and_then(|m| m.zshrc_backup.clone());
     if opts.shell_rc {
         // the terminal layer: the shims on PATH and the hook in `.zshrc`; without it only the programs are on PATH
-        let mut files = vec![(env.zshenv(), env_block(env, opts.terminal)), (env.zshrc(), if opts.terminal { rc_block(env) } else { String::new() })];
+        let mut files =
+            vec![(env.zshenv(), env_block(env, opts.terminal)), (env.zshrc(), if opts.terminal { rc_block(env) } else { String::new() })];
         if user_shell() == "bash" {
             // bash has no terminal hook yet, only the PATH; a login shell reads .bash_profile, else .profile
             let login = [".bash_profile", ".profile"]

@@ -67,3 +67,21 @@ pub fn an_empty_home_protects_nothing_extra() {
     assert!(!is_protected_in("/anything/at/all", wt, Path::new(""), tw));
     assert!(!is_protected_in("src/main.rs", wt, Path::new(""), tw));
 }
+
+#[test]
+pub fn a_symlink_or_other_letter_case_does_not_get_past_the_protection() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, work) = (t.path().join("home"), t.path().join("work"));
+    let tw = home.join(".tracewise");
+    std::fs::create_dir_all(&tw).unwrap();
+    std::fs::create_dir_all(work.join(".claude")).unwrap();
+    std::fs::write(work.join(".claude/settings.json"), "{}").unwrap();
+    tracewise_platform::private::symlink(&tw, work.join("link")).unwrap();
+    assert!(is_protected_in("link/x", &work, &home, &tw));
+    assert!(!is_protected_in("link2/x", &work, &home, &tw), "a path that leads nowhere near it is fine");
+    // on a case-insensitive disk (macOS, Windows) this names the same files; on a case-sensitive one it names nothing
+    if work.join(".CLAUDE").exists() {
+        assert!(is_protected_in(".CLAUDE/Settings.json", &work, &home, &tw));
+        assert!(is_protected_in(home.join(".TRACEWISE/x").to_str().unwrap(), &work, &home, &tw));
+    }
+}

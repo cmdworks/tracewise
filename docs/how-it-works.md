@@ -68,7 +68,7 @@ Everything lives in `~/.tracewise/projects/<id>/`. A small marker file, `.tracew
 | | |
 |---|---|
 | `tracewise.db` | the records, in SQLite (WAL mode) |
-| `objects/` | the file versions, as git blobs. Versions already in your git history cost nothing extra; `tracewise doctor --gc` packs the rest with deltas |
+| `objects/` | the file versions, as git blobs. Tracewise keeps its own copy even of versions git has, because `git gc` deletes what no commit reaches; `tracewise doctor --gc` packs them with deltas and deletes the ones no record needs (after `forget`) |
 
 The folder is outside your working tree, so git never sees it, and all worktrees of a repository share it. Files are readable by you only. Measured sizes: 1,000 small edits take about 3 MB; 5,000 edits of 10–100 lines about 42 MB, with `log`, `blame` and `verify` each under 30 ms.
 

@@ -1,6 +1,7 @@
 //! Commands: Init, Status, Log, Show, Scan, Blame, Why, Diff, Undo, Restore, Gc, Verify.
 use super::*;
 
+pub(crate) mod forget;
 pub(crate) mod ignore;
 pub(crate) mod inspect;
 pub(crate) mod prune;
@@ -48,13 +49,36 @@ pub(crate) fn run(json: bool, repo_paths: &RepoPaths, command: Commands) {
                 prune::run_prune(json, repo_paths, prune::PruneArgs { paths, older_than, dry_run, yes, backup })
             }
         }
+        Commands::Forget { ids, paths, older_than, actor, intent, session, command, merge, keep_last, dry_run, yes, backup } => {
+            forget::run_forget(
+                json,
+                repo_paths,
+                forget::ForgetArgs {
+                    ids,
+                    paths: paths.iter().map(|p| rel(repo_paths, p)).collect(),
+                    older_than,
+                    target: revert::Target::new(actor, intent, session).with_command(command),
+                    merge,
+                    keep_last,
+                    dry_run,
+                    yes,
+                    backup,
+                },
+            )
+        }
         Commands::Log { path, limit, actor, since, grep, after, group, md, intent, session, unfold, fold_after } => {
             util::require_valid_since(since.as_deref());
             if md {
                 return report::run_report(json, repo_paths, revert::Target::new(actor, intent, session), since);
             }
             util::require_valid_since(Some(&fold_after).filter(|a| a.as_str() != "0").map(String::as_str));
-            run_log(json, repo_paths, path.map(|p| rel(repo_paths, &p)), limit, inspect::LogFilter { actor, since, grep, after, group, unfold, fold_after })
+            run_log(
+                json,
+                repo_paths,
+                path.map(|p| rel(repo_paths, &p)),
+                limit,
+                inspect::LogFilter { actor, since, grep, after, group, unfold, fold_after },
+            )
         }
         Commands::Show { id } => run_show(json, repo_paths, id),
         Commands::Blame { path, at } => run_blame(json, repo_paths, rel(repo_paths, &path), at),
@@ -65,7 +89,15 @@ pub(crate) fn run(json: bool, repo_paths: &RepoPaths, command: Commands) {
         }
         Commands::Undo { id, actor, intent, session, command, since, dry_run, strict, redo, steps, to, and } => {
             if let Some(scope) = and {
-                let other = actor.is_some() || intent.is_some() || session.is_some() || command.is_some() || since.is_some() || steps.is_some() || to.is_some() || redo || strict;
+                let other = actor.is_some()
+                    || intent.is_some()
+                    || session.is_some()
+                    || command.is_some()
+                    || since.is_some()
+                    || steps.is_some()
+                    || to.is_some()
+                    || redo
+                    || strict;
                 let Some(id) = id.filter(|_| !other) else {
                     eprintln!("tracewise: --and goes with one change id and nothing else: tracewise undo <change id> --and dependent|same-files|after");
                     process::exit(2);
@@ -77,7 +109,8 @@ pub(crate) fn run(json: bool, repo_paths: &RepoPaths, command: Commands) {
                 return stepping::run_stepping(json, repo_paths, stepping::Mode::With(id, scope), dry_run);
             }
             if steps.is_some() || to.is_some() {
-                let other = id.is_some() || actor.is_some() || intent.is_some() || session.is_some() || command.is_some() || since.is_some();
+                let other =
+                    id.is_some() || actor.is_some() || intent.is_some() || session.is_some() || command.is_some() || since.is_some();
                 if other || (steps.is_some() && to.is_some()) || (to.is_some() && redo) {
                     eprintln!("tracewise: --steps and --to stand alone: they take no change id, --actor, --intent, --session, --command or --since, and --to is not used with --redo");
                     process::exit(2);

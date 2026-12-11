@@ -276,7 +276,9 @@ fn move_entry(from: &Path, to: &Path) -> io::Result<()> {
 /// A copy to another file system would miss what a running daemon writes meanwhile; a rename on one file system would not.
 fn refuse_copy(rename_error: &io::Error, daemon_running: bool) -> Option<io::Error> {
     (rename_error.kind() == io::ErrorKind::CrossesDevices && daemon_running).then(|| {
-        io::Error::other("the Tracewise home is on another file system; run `tracewise capture daemon stop` first, then any tracewise command")
+        io::Error::other(
+            "the Tracewise home is on another file system; run `tracewise capture daemon stop` first, then any tracewise command",
+        )
     })
 }
 

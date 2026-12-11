@@ -159,7 +159,8 @@ fn ask_preset(env: &Env, presets: &[crate::capture_preset::Preset]) -> usize {
     println!("\n  {} {}", paint(ACCENT, "◆ Tracewise setup"), paint(DIM, "· about a minute, never needs sudo"));
     crate::ui::print_wrapped(2, "A flight recorder for your code: who changed every line, when, and why.", DIM);
     // only an installation that exists has a current preset; a fresh machine is offered the recommended one
-    let current = read_manifest(env).and_then(|_| crate::capture_preset::current(presets, &crate::capture_preset::probe(env)).map(|p| p.name.clone()));
+    let current = read_manifest(env)
+        .and_then(|_| crate::capture_preset::current(presets, &crate::capture_preset::probe(env)).map(|p| p.name.clone()));
     let default = presets
         .iter()
         .position(|p| Some(&p.name) == current.as_ref())
@@ -169,7 +170,15 @@ fn ask_preset(env: &Env, presets: &[crate::capture_preset::Preset]) -> usize {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let tag = if i == default { if current.is_some() { "  (now)" } else { "  (recommended)" } } else { "" };
+            let tag = if i == default {
+                if current.is_some() {
+                    "  (now)"
+                } else {
+                    "  (recommended)"
+                }
+            } else {
+                ""
+            };
             // the first sentence is enough for a menu
             let short = p.description.split_once(". ").map_or(p.description.as_str(), |(a, _)| a).trim_end_matches('.');
             (p.name.clone(), format!("{short}{tag}"))
@@ -187,12 +196,18 @@ fn tilde(env: &Env, path: &Path) -> String {
 }
 
 /// The result of a setup, as a checklist and what to do next.
-fn print_setup_result(env: &Env, m: &Manifest, opts: &SetupOptions) {
+fn print_setup_result(env: &Env, m: &Manifest, opts: &SetupOptions, editor_notes: &[String]) {
     use crate::ui::{ok_line, paint, warn_line, ACCENT, BOLD, DIM};
     let row = |label: &str, text: String| ok_line(&format!("{:<9} {text}", paint(BOLD, label)));
     println!("\n  {} {}", paint(ACCENT, "◆"), paint(BOLD, &format!("Tracewise {} is set up", m.version)));
     println!("  {}\n", paint(DIM, &tilde(env, &env.root)));
-    println!("{}", row("Programs", format!("tracewise (also tw) and {} helper programs in {}", m.programs.len().saturating_sub(1), tilde(env, &env.bin()))));
+    println!(
+        "{}",
+        row(
+            "Programs",
+            format!("tracewise (also tw) and {} helper programs in {}", m.programs.len().saturating_sub(1), tilde(env, &env.bin()))
+        )
+    );
     if opts.terminal && opts.shell_rc {
         println!("{}", row("Terminal", format!("{} shims, and the terminal hook in ~/.zshrc", m.shims)));
     } else {
@@ -220,17 +235,35 @@ fn print_setup_result(env: &Env, m: &Manifest, opts: &SetupOptions) {
         println!("{}", row("Backup", tilde(env, Path::new(b))));
     }
     crate::detect::print_found(&crate::detect::Probe::current());
+    for note in editor_notes {
+        println!("    {}", paint(DIM, note));
+    }
     println!("\n  {}", paint(BOLD, "Next"));
     println!("    {}  Open a new terminal", paint(DIM, "1"));
     println!("    {}  {}", paint(DIM, "2"), "cd your-project && tracewise init");
     println!("    {}  tracewise agent install claude   {}", paint(DIM, "3"), paint(DIM, "(optional: exact credit for an agent)"));
     println!();
-    crate::ui::print_wrapped(2, "Check anything with `tracewise doctor --all`; change how much is watched with `tracewise capture use <preset>`.", DIM);
+    crate::ui::print_wrapped(
+        2,
+        "Check anything with `tracewise doctor --all`; change how much is watched with `tracewise capture use <preset>`.",
+        DIM,
+    );
     println!();
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_setup(json: bool, login: Login, no_start: bool, no_shell_rc: bool, strict: bool, events: &str, profile: &str, capture: &str, preset: Option<&str>) {
+pub fn run_setup(
+    json: bool,
+    login: Login,
+    no_start: bool,
+    no_shell_rc: bool,
+    strict: bool,
+    events: &str,
+    profile: &str,
+    capture: &str,
+    preset: Option<&str>,
+    no_editors: bool,
+) {
     use std::io::IsTerminal;
     let env = Env::current();
     let interactive = std::io::stdin().is_terminal() && !json;
@@ -239,7 +272,10 @@ pub fn run_setup(json: bool, login: Login, no_start: bool, no_shell_rc: bool, st
         Some(name) => match presets.iter().find(|p| p.name == name) {
             Some(p) => Some(p),
             None => {
-                eprintln!("tracewise: no preset `{name}`; use one of: {}", presets.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+                eprintln!(
+                    "tracewise: no preset `{name}`; use one of: {}",
+                    presets.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
+                );
                 process::exit(2);
             }
         },
@@ -264,7 +300,10 @@ pub fn run_setup(json: bool, login: Login, no_start: bool, no_shell_rc: bool, st
             if json {
                 println!("{}", serde_json::to_string(&m).unwrap_or_default());
             } else {
-                print_setup_result(&env, &m, &opts);
+                // the extensions come with the release: installed here, where the editor is found without one
+                let notes =
+                    if no_editors || !opts.live { Vec::new() } else { crate::extras::install_found(&crate::detect::Probe::current()) };
+                print_setup_result(&env, &m, &opts, &notes);
             }
         }
         Err(e) => {

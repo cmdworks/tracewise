@@ -72,7 +72,13 @@ pub(crate) struct Settings {
 impl Settings {
     /// True when no option was given: the command then asks.
     fn is_empty(&self) -> bool {
-        self.when.is_empty() && self.after.is_none() && self.every.is_none() && !self.hints && self.min_chars.is_none() && self.min_lines.is_none() && self.ignore.is_empty()
+        self.when.is_empty()
+            && self.after.is_none()
+            && self.every.is_none()
+            && !self.hints
+            && self.min_chars.is_none()
+            && self.min_lines.is_none()
+            && self.ignore.is_empty()
     }
 
     /// The `initialization_options` object. Err names the first thing that is wrong.
@@ -126,7 +132,9 @@ fn skip_space(t: &[u8], mut i: usize) -> usize {
         match t.get(i) {
             Some(c) if c.is_ascii_whitespace() => i += 1,
             Some(b'/') if t.get(i + 1) == Some(&b'/') => i = t[i..].iter().position(|&c| c == b'\n').map_or(t.len(), |n| i + n),
-            Some(b'/') if t.get(i + 1) == Some(&b'*') => i = t[i + 2..].windows(2).position(|w| w == b"*/").map_or(t.len(), |n| i + 2 + n + 2),
+            Some(b'/') if t.get(i + 1) == Some(&b'*') => {
+                i = t[i + 2..].windows(2).position(|w| w == b"*/").map_or(t.len(), |n| i + 2 + n + 2)
+            }
             _ => return i,
         }
     }
@@ -225,7 +233,9 @@ fn ask_settings(input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) 
     if s.when.is_empty() {
         s.when.push("pause".into());
     }
-    let number = |input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write, q: &str, d: &str| -> Option<f64> { crate::ui::ask(input, out, q, d).parse().ok() };
+    let number = |input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write, q: &str, d: &str| -> Option<f64> {
+        crate::ui::ask(input, out, q, d).parse().ok()
+    };
     if s.when.iter().any(|w| w == "pause") {
         s.after = number(input, out, "seconds without a save before it asks (0 = right after the save)", "0");
     }
@@ -276,7 +286,9 @@ pub(crate) fn run_settings(mut s: Settings, write: bool, open: bool, dir: Option
         let existing = std::fs::read_to_string(&path).ok();
         match merge_settings(existing.as_deref(), &s) {
             Ok(text) => match write_with_backup(&path, &text) {
-                Ok(()) => println!("added it to {} (backup: settings.json.tracewise-bak). Run `editor: restart language server`.", path.display()),
+                Ok(()) => {
+                    println!("added it to {} (backup: settings.json.tracewise-bak). Run `editor: restart language server`.", path.display())
+                }
                 Err(e) => {
                     eprintln!("tracewise: cannot write {}: {e}", path.display());
                     code = 1;
@@ -303,6 +315,8 @@ pub(crate) fn run_settings(mut s: Settings, write: bool, open: bool, dir: Option
 
 /// Prints the task and key, or with `apply` writes them (a backup of an existing file is kept next to it). Returns the exit code.
 pub(crate) fn run_zed(apply: bool, key: &str, dir: Option<PathBuf>) -> i32 {
+    // the extension goes into the real Zed; a config folder given by hand (a test, a copy) gets only the task and key
+    let with_extension = dir.is_none() && std::env::var_os("ZED_CONFIG_DIR").is_none();
     let dir = config_dir(dir);
     let (tasks_path, keymap_path) = (dir.join("tasks.json"), dir.join("keymap.json"));
     let snippet = format!(
@@ -315,6 +329,25 @@ pub(crate) fn run_zed(apply: bool, key: &str, dir: Option<PathBuf>) -> i32 {
         return 0;
     }
     let mut code = 0;
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    if with_extension && !home.as_os_str().is_empty() {
+        let version = env!("CARGO_PKG_VERSION");
+        match crate::extras::fetch(
+            crate::extras::Kind::Zed,
+            version,
+            &crate::extras::local_dirs(),
+            &crate::extras::release_base(version),
+            &crate::extras::cache_dir(),
+        )
+        .and_then(|f| crate::extras::install_zed(&f, &home))
+        {
+            Ok(dest) => println!("installed the Zed extension in {} (restart Zed)", dest.display()),
+            Err(why) => {
+                eprintln!("tracewise: Zed extension not installed: {why}");
+                code = 1;
+            }
+        }
+    }
     let read = |p: &Path| std::fs::read_to_string(p).ok();
     match merge_tasks(read(&tasks_path).as_deref()) {
         Some(text) => match write_with_backup(&tasks_path, &text) {
@@ -325,7 +358,11 @@ pub(crate) fn run_zed(apply: bool, key: &str, dir: Option<PathBuf>) -> i32 {
             }
         },
         None => {
-            eprintln!("tracewise: {} has comments or is not a plain JSON list, so it was left alone; add the task by hand:\n{}", tasks_path.display(), serde_json::to_string_pretty(&task()).unwrap());
+            eprintln!(
+                "tracewise: {} has comments or is not a plain JSON list, so it was left alone; add the task by hand:\n{}",
+                tasks_path.display(),
+                serde_json::to_string_pretty(&task()).unwrap()
+            );
             code = 1;
         }
     }
@@ -342,7 +379,11 @@ pub(crate) fn run_zed(apply: bool, key: &str, dir: Option<PathBuf>) -> i32 {
             code = 1;
         }
         None => {
-            eprintln!("tracewise: {} has comments or is not a plain JSON list, so it was left alone; add the binding by hand:\n{}", keymap_path.display(), serde_json::to_string_pretty(&binding(key)).unwrap());
+            eprintln!(
+                "tracewise: {} has comments or is not a plain JSON list, so it was left alone; add the binding by hand:\n{}",
+                keymap_path.display(),
+                serde_json::to_string_pretty(&binding(key)).unwrap()
+            );
             code = 1;
         }
     }
@@ -350,6 +391,64 @@ pub(crate) fn run_zed(apply: bool, key: &str, dir: Option<PathBuf>) -> i32 {
         println!("Nothing to restart: run `task: spawn` or press {key} after saving.");
     }
     code
+}
+
+/// `tracewise editors vscode`: whether VS Code is here and has the extension, and with `--apply` installs it from a packaged `.vsix`.
+pub(crate) fn run_vscode(apply: bool, vsix: Option<PathBuf>) -> i32 {
+    use crate::detect::{editors, find_vsix, vscode_cli, Probe};
+    let probe = Probe::current();
+    let code = editors(&probe).into_iter().find(|e| e.id == "vscode");
+    let Some(code) = code.filter(|e| e.installed) else {
+        println!(
+            "VS Code was not found on this Mac (also looked for Cursor-style forks: use that editor's own extension view with the .vsix)."
+        );
+        return 1;
+    };
+    println!("VS Code: found. Tracewise extension: {}.", if code.extension == Some(true) { "installed" } else { "not installed" });
+    let Some(cli) = vscode_cli(&probe) else {
+        println!("The `code` command was not found. In VS Code: Command Palette, \"Shell Command: Install 'code' command in PATH\", then run this again.");
+        return 1;
+    };
+    let version = env!("CARGO_PKG_VERSION");
+    let file = match vsix.as_deref() {
+        Some(g) => find_vsix(Some(g), &[]).ok_or_else(|| format!("{} is not a file", g.display())),
+        None if !apply => find_vsix(None, &crate::extras::local_dirs()).ok_or_else(String::new),
+        None => crate::extras::fetch(
+            crate::extras::Kind::Vscode,
+            version,
+            &crate::extras::local_dirs(),
+            &crate::extras::release_base(version),
+            &crate::extras::cache_dir(),
+        ),
+    };
+    let file = match file {
+        Ok(f) => f,
+        Err(why) if why.is_empty() => {
+            println!(
+                "Would download {} from the release page and install it. Add --apply to do it.",
+                crate::extras::Kind::Vscode.file(version)
+            );
+            return 0;
+        }
+        Err(why) => {
+            eprintln!("tracewise: {why}");
+            return 1;
+        }
+    };
+    match std::process::Command::new(&cli).arg("--install-extension").arg(&file).arg("--force").status() {
+        Ok(s) if s.success() => {
+            println!("Installed. Reload the VS Code window (Command Palette: Developer: Reload Window).");
+            0
+        }
+        Ok(s) => {
+            eprintln!("tracewise: `code` stopped with {s}");
+            1
+        }
+        Err(e) => {
+            eprintln!("tracewise: could not run {}: {e}", cli.display());
+            1
+        }
+    }
 }
 
 #[cfg(test)]
@@ -400,9 +499,13 @@ mod tests {
 
     #[test]
     fn settings_are_merged_into_a_file_with_comments_and_kept_intact() {
-        let file = "// my settings\n{\n  \"theme\": \"One\", // keep\n  \"lsp\": {\n    \"rust-analyzer\": { \"x\": 1 }\n  },\n  /* tail */\n}\n";
+        let file =
+            "// my settings\n{\n  \"theme\": \"One\", // keep\n  \"lsp\": {\n    \"rust-analyzer\": { \"x\": 1 }\n  },\n  /* tail */\n}\n";
         let out = merge_settings(Some(file), &Settings { hints: true, ..settings(&["pause"]) }).unwrap();
-        assert!(out.contains("// my settings") && out.contains("// keep") && out.contains("/* tail */") && out.contains("rust-analyzer"), "{out}");
+        assert!(
+            out.contains("// my settings") && out.contains("// keep") && out.contains("/* tail */") && out.contains("rust-analyzer"),
+            "{out}"
+        );
         assert!(out.contains("\"tracewise\"") && out.contains("\"inlay_hints\""), "{out}");
         assert_eq!(out.matches("\"lsp\"").count(), 1, "added inside the existing lsp: {out}");
         // the keys of a nested object are not mistaken for top-level ones
@@ -437,48 +540,5 @@ mod tests {
         assert_eq!(run_zed(true, "cmd-alt-w", Some(dir.path().to_path_buf())), 0);
         assert!(dir.path().join("tasks.json.tracewise-bak").exists());
         assert!(std::fs::read_to_string(dir.path().join("keymap.json")).unwrap().contains("task::Spawn"));
-    }
-}
-
-/// `tracewise editors vscode`: whether VS Code is here and has the extension, and with `--apply` installs it from a packaged `.vsix`.
-pub(crate) fn run_vscode(apply: bool, vsix: Option<PathBuf>) -> i32 {
-    use crate::detect::{editors, find_vsix, vscode_cli, Probe};
-    let probe = Probe::current();
-    let code = editors(&probe).into_iter().find(|e| e.id == "vscode");
-    let Some(code) = code.filter(|e| e.installed) else {
-        println!("VS Code was not found on this Mac (also looked for Cursor-style forks: use that editor's own extension view with the .vsix).");
-        return 1;
-    };
-    println!("VS Code: found. Tracewise extension: {}.", if code.extension == Some(true) { "installed" } else { "not installed" });
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let mut dirs: Vec<PathBuf> = exe_dir.into_iter().collect();
-    dirs.push(tracewise_core::get_tracewise_home().join("vsix"));
-    let file = find_vsix(vsix.as_deref(), &dirs);
-    let Some(cli) = vscode_cli(&probe) else {
-        println!("The `code` command was not found. In VS Code: Command Palette, \"Shell Command: Install 'code' command in PATH\", then run this again.");
-        return 1;
-    };
-    let Some(file) = file else {
-        println!("No packaged extension found. Download tracewise-vscode-<version>.vsix from the release page, then:\n  tracewise editors vscode --vsix <file> --apply");
-        return 1;
-    };
-    println!("Would run: {} --install-extension {} --force", cli.display(), file.display());
-    if !apply {
-        println!("Add --apply to do it. Then reload the VS Code window.");
-        return 0;
-    }
-    match std::process::Command::new(&cli).arg("--install-extension").arg(&file).arg("--force").status() {
-        Ok(s) if s.success() => {
-            println!("Installed. Reload the VS Code window (Command Palette: Developer: Reload Window).");
-            0
-        }
-        Ok(s) => {
-            eprintln!("tracewise: `code` stopped with {s}");
-            1
-        }
-        Err(e) => {
-            eprintln!("tracewise: could not run {}: {e}", cli.display());
-            1
-        }
     }
 }

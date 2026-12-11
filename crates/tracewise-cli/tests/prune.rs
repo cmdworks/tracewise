@@ -72,8 +72,18 @@ fn prune_path_and_older_than_pick_the_records_and_backup_is_written() {
     assert!(!bad.ok());
 
     let backup = repo.home().join("backup.db");
-    let out =
-        repo.me(&["ignore", "--prune", "--path", "build/o0.txt", "--path", "build/o1.txt", "--yes", "--backup", backup.to_str().unwrap(), "--json"]);
+    let out = repo.me(&[
+        "ignore",
+        "--prune",
+        "--path",
+        "build/o0.txt",
+        "--path",
+        "build/o1.txt",
+        "--yes",
+        "--backup",
+        backup.to_str().unwrap(),
+        "--json",
+    ]);
     assert!(out.ok(), "{}", out.err);
     assert_eq!(out.json()["removed"], 4, "create and delete of two files");
     assert!(backup.is_file());

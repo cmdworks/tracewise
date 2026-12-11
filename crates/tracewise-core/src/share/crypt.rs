@@ -39,6 +39,16 @@ fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(KEYS_FILE)
 }
 
+/// The keyring for a change: a missing file is an empty ring, a file that cannot be read is an error (never replaced by a new key).
+fn load_for_update(data_dir: &Path) -> io::Result<Keyring> {
+    match fs::read_to_string(path(data_dir)) {
+        Ok(t) => serde_json::from_str(&t)
+            .map_err(|e| bad(format!("{} is damaged ({e}); restore it from a backup or import the key again", KEYS_FILE))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Keyring::default()),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn load(data_dir: &Path) -> Keyring {
     fs::read_to_string(path(data_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
@@ -62,7 +72,7 @@ pub fn key_id(key_hex: &str) -> String {
 pub fn add_new_key(data_dir: &Path) -> io::Result<String> {
     let key = hex(&random_key()?);
     let id = key_id(&key);
-    let mut ring = load(data_dir);
+    let mut ring = load_for_update(data_dir)?;
     ring.keys.push((id.clone(), key));
     ring.current = Some(id.clone());
     save(data_dir, &ring)?;
@@ -71,7 +81,7 @@ pub fn add_new_key(data_dir: &Path) -> io::Result<String> {
 
 /// The current key's id, making the first key when there is none.
 pub fn ensure_key(data_dir: &Path) -> io::Result<String> {
-    match load(data_dir).current {
+    match load_for_update(data_dir)?.current {
         Some(id) => Ok(id),
         None => add_new_key(data_dir),
     }
@@ -95,7 +105,7 @@ pub fn import_key(data_dir: &Path, text: &str, make_current: bool) -> io::Result
     if prefix != EXPORT_PREFIX || key.len() != 64 || unhex(key).is_none() || key_id(key) != id {
         return Err(bad("not a valid exported key: the id does not match the key"));
     }
-    let mut ring = load(data_dir);
+    let mut ring = load_for_update(data_dir)?;
     if !ring.keys.iter().any(|(k, _)| k == id) {
         ring.keys.push((id.to_string(), key.to_string()));
     }

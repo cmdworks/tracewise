@@ -83,6 +83,9 @@ fn import_changes(batch_dir: &Path, db: &mut Database, blob_store: &BlobStore) -
     let mut changes = read_records::<Change>(&batch_dir.join("changes.jsonl.zst"))?;
     changes.sort_by(|a, b| a.time.start.cmp(&b.time.start));
     let mut imported_count = 0;
+    // one `git` call for every version the batch names, not one per record for those it does not carry
+    let named: Vec<String> = changes.iter().flat_map(|c| [c.before.clone(), c.after.clone()]).flatten().collect();
+    let missing: std::collections::HashSet<String> = blob_store.missing(&named).into_iter().collect();
 
     for c in changes {
         // the baseline record stands for the whole tree, its path is "."
@@ -92,20 +95,37 @@ fn import_changes(batch_dir: &Path, db: &mut Database, blob_store: &BlobStore) -
         }
         if db.insert_change_imported(&c).map_err(db_err)? {
             imported_count += 1;
-            apply_imported_change_to_files(&c, db, blob_store)?;
+            apply_imported_change_to_files(&c, db, blob_store, &missing)?;
         }
     }
 
     Ok(imported_count)
 }
 
+fn read_text(blob_store: &BlobStore, missing: &std::collections::HashSet<String>, hash: &str) -> Option<String> {
+    if missing.contains(hash) {
+        return None;
+    }
+    blob_store.read(hash).ok().and_then(|b| String::from_utf8(b).ok())
+}
+
 /// An unreadable version is content a batch never carried (secret, big, binary): no line map then. A failed write is an error.
-fn apply_imported_change_to_files(c: &Change, db: &mut Database, blob_store: &BlobStore) -> io::Result<()> {
+fn apply_imported_change_to_files(
+    c: &Change,
+    db: &mut Database,
+    blob_store: &BlobStore,
+    missing: &std::collections::HashSet<String>,
+) -> io::Result<()> {
+    // Batches of two devices overlap in time and are imported one after the other: a record older than one the file already has
+    // (imported just before, or made here) must not take the file back to its version or add its diff to the line map.
+    if db.has_newer_change_of_path(&c.path, &c.time.start, &c.id).map_err(db_err)? {
+        return Ok(());
+    }
     let record = |h: &String| FileRecord { path: c.path.clone(), blob: h.clone(), size: 0, mtime_ns: 0 };
     match c.op.as_str() {
         "create" => {
             if let Some(ref h) = c.after {
-                if let Some(s) = blob_store.read(h).ok().and_then(|b| String::from_utf8(b).ok()) {
+                if let Some(s) = read_text(blob_store, missing, h) {
                     let line_count = s.lines().count();
                     if line_count > 0 {
                         let mut map = crate::linemap::LineMap::new();
@@ -117,11 +137,10 @@ fn apply_imported_change_to_files(c: &Change, db: &mut Database, blob_store: &Bl
             }
         }
         "modify" => {
-            let text = |h: &Option<String>| h.as_deref().and_then(|h| blob_store.read(h).ok().and_then(|b| String::from_utf8(b).ok()));
+            let text = |h: &Option<String>| h.as_deref().and_then(|h| read_text(blob_store, missing, h));
             let (before_str, after_str) = (text(&c.before), text(&c.after));
             let old_map = db.get_file_line_map(&c.path).map_err(db_err)?.unwrap_or_default();
-            let existing_changes = db.get_file_changes_map(&c.path).map_err(db_err)?;
-            let next_seq = existing_changes.keys().copied().max().unwrap_or(0) + 1;
+            let next_seq = db.max_file_change_seq(&c.path).map_err(db_err)? + 1;
             let new_map = old_map.apply_diff(before_str.as_deref(), after_str.as_deref(), next_seq);
             db.set_file_line_map(&c.path, &new_map, &[(next_seq, c.id.as_str())]).map_err(db_err)?;
             if let Some(ref h) = c.after {

@@ -103,7 +103,8 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
     }
     let hash_only = hash_only_ids(&BlobStore::new(&repo_paths.data_dir()), &changes);
     // the step number of each change: its place in the whole history, whatever the filter or the limit left out
-    let numbers = db.as_ref().and_then(|d| d.list_changes(None, None).ok()).map(|all| tracewise_core::steps::numbering(&all)).unwrap_or_default();
+    let shown: Vec<&str> = changes.iter().map(|c| c.id.as_str()).collect();
+    let numbers = db.as_ref().and_then(|d| d.step_numbers(&shown).ok()).unwrap_or_default();
 
     if json {
         let rows: Vec<serde_json::Value> = changes
@@ -185,10 +186,17 @@ fn minor_runs(db: Option<&Database>, changes: &[Change], fold_after: &str) -> Ve
     let items: Vec<FoldItem> = changes
         .iter()
         .map(|c| {
-            let minor = c.intent.as_deref().and_then(|i| db.get_intent(i).ok().flatten()).is_some_and(|i| {
-                i.kind == "auto" && (i.why == "whitespace" || i.why.starts_with("minor edit ("))
-            });
-            FoldItem { path: c.path.clone(), actor: format!("{}:{}", c.actor.kind, c.actor.name.as_deref().unwrap_or("")), time: c.time.start.clone(), minor }
+            let minor = c
+                .intent
+                .as_deref()
+                .and_then(|i| db.get_intent(i).ok().flatten())
+                .is_some_and(|i| i.kind == "auto" && (i.why == "whitespace" || i.why.starts_with("minor edit (")));
+            FoldItem {
+                path: c.path.clone(),
+                actor: format!("{}:{}", c.actor.kind, c.actor.name.as_deref().unwrap_or("")),
+                time: c.time.start.clone(),
+                minor,
+            }
         })
         .collect();
     fold_runs(&items, &cutoff)
@@ -254,9 +262,15 @@ pub(crate) fn run_show(json: bool, repo_paths: &RepoPaths, id: String) {
 
     let blobs = BlobStore::new(&repo_paths.data_dir());
     if let Ok(Some(change)) = db.get_change(&id) {
-        let before_bytes = stored_text(&blobs, change.before.as_deref(), &change);
-        let after_bytes = stored_text(&blobs, change.after.as_deref(), &change);
-        let diff_text = format_unified_diff(before_bytes.as_deref(), after_bytes.as_deref(), &change.path);
+        // a merged step still shows who, when and why; its diff went with its versions
+        let merged = db.thinned_of(&change.id).is_ok_and(|t| t.before || t.after);
+        let diff_text = if merged {
+            format!("({})\n", tracewise_core::db::merged_message(&change))
+        } else {
+            let before_bytes = stored_text(&db, &blobs, change.before.as_deref(), &change);
+            let after_bytes = stored_text(&db, &blobs, change.after.as_deref(), &change);
+            format_unified_diff(before_bytes.as_deref(), after_bytes.as_deref(), &change.path)
+        };
         let hash_only = hash_only_ids(&blobs, std::slice::from_ref(&change)).contains(&change.id);
 
         if json {
@@ -288,10 +302,12 @@ pub(crate) fn run_show(json: bool, repo_paths: &RepoPaths, id: String) {
 
 /// The lines of `path` as they were right after change `at`, with the change that owns each line (U5). Replays the file's changes
 /// from the start, as an import does, so the answer for the newest change equals the live blame.
+/// `merged` names the changes whose own version a merge let go: their lines count as the next step's.
 pub(crate) fn replay_blame(
     changes: &[tracewise_core::model::Change],
     at: &str,
     read: &dyn Fn(&str) -> Option<String>,
+    merged: &HashSet<String>,
 ) -> Result<(String, Vec<String>), String> {
     let mut map = tracewise_core::linemap::LineMap::new();
     let mut ids: Vec<&str> = Vec::new();
@@ -309,7 +325,12 @@ pub(crate) fn replay_blame(
             }
             _ => {
                 let new = match c.after.as_deref() {
-                    Some(h) => read(h).ok_or_else(|| format!("the stored version of change {} is not available", c.id))?,
+                    Some(h) => match read(h) {
+                        Some(text) => text,
+                        None if merged.contains(&c.id) && c.id != at => continue,
+                        None if merged.contains(&c.id) => return Err(tracewise_core::db::merged_message(c)),
+                        None => return Err(format!("the stored version of change {} is not available", c.id)),
+                    },
                     None => return Err(format!("change {} kept only a hash of this file, not its text", c.id)),
                 };
                 // the change's own `before` is the baseline text for a file Tracewise saw first in this change
@@ -346,7 +367,8 @@ pub(crate) fn run_blame(json: bool, repo_paths: &RepoPaths, path: String, at: Op
         changes.sort_by(|a, b| (&a.time.start, &a.id).cmp(&(&b.time.start, &b.id)));
         let blobs = BlobStore::new(&repo_paths.data_dir());
         let read = |h: &str| blobs.read(h).ok().and_then(|b| String::from_utf8(b).ok());
-        match replay_blame(&changes, &at, &read) {
+        let merged: HashSet<String> = db.thinned().unwrap_or_default().into_iter().filter(|(_, t)| t.after).map(|(id, _)| id).collect();
+        match replay_blame(&changes, &at, &read, &merged) {
             Ok((text, ids)) => (text, ids.into_iter().enumerate().map(|(i, id)| (i + 1, id)).collect()),
             Err(e) => {
                 eprintln!("tracewise: blame --at failed: {e}");
@@ -385,6 +407,8 @@ pub(crate) fn run_blame(json: bool, repo_paths: &RepoPaths, path: String, at: Op
                     (ch.actor, ch.time.start, why_str, ch.source)
                 } else if change_id.is_empty() || change_id == "baseline" {
                     (tracewise_core::model::Actor::baseline(), String::new(), None, "baseline".to_string())
+                } else if change_id == tracewise_core::db::FORGOTTEN {
+                    (forgotten_actor(), String::new(), None, "forgotten".to_string())
                 } else {
                     (tracewise_core::model::Actor::unknown(), String::new(), None, String::new())
                 }
@@ -428,10 +452,16 @@ pub(crate) fn run_blame(json: bool, repo_paths: &RepoPaths, path: String, at: Op
                     .as_str()
                     .map(|w| format!("   <- \"{w}\""))
                     .or_else(|| e["git_author"].as_str().map(|a| format!("   (git: {a})")))
+                    .or_else(|| (e["change"] == tracewise_core::db::FORGOTTEN).then(|| "   (older history forgotten)".to_string()))
                     .unwrap_or_default()
             );
         }
     }
+}
+
+/// Who wrote a line whose record `tracewise forget` deleted: nobody can say any more.
+fn forgotten_actor() -> tracewise_core::model::Actor {
+    tracewise_core::model::Actor { kind: "forgotten".to_string(), name: None, session: None }
 }
 
 fn baseline_change_for(path: &str) -> tracewise_core::model::Change {
@@ -457,6 +487,9 @@ fn baseline_change_for(path: &str) -> tracewise_core::model::Change {
         undoes: None,
     }
 }
+
+/// How many earlier records of the file `why` lists under a line.
+const WHY_HISTORY: usize = 20;
 
 pub(crate) fn run_why(json: bool, repo_paths: &RepoPaths, target: String) {
     let db_path = repo_paths.data_dir().join("tracewise.db");
@@ -484,15 +517,37 @@ pub(crate) fn run_why(json: bool, repo_paths: &RepoPaths, target: String) {
         Some((_, cid)) => cid.clone(),
         None => {
             let file_path = repo_paths.work_tree.join(path);
-            if fs::read(&file_path).is_ok_and(|b| line_num >= 1 && line_num <= String::from_utf8_lossy(&b).lines().count()) {
-                "baseline".to_string()
-            } else {
-                eprintln!("tracewise: line not found");
-                process::exit(1);
+            match fs::read(&file_path) {
+                Ok(b) if line_num >= 1 && line_num <= String::from_utf8_lossy(&b).lines().count() => "baseline".to_string(),
+                Ok(b) => {
+                    eprintln!("tracewise: {path} has {} lines; there is no line {line_num}", String::from_utf8_lossy(&b).lines().count());
+                    process::exit(1);
+                }
+                Err(_) => {
+                    eprintln!(
+                        "tracewise: {path} is not in this project ({}); run this inside the project, or with -C <folder>",
+                        repo_paths.work_tree.display()
+                    );
+                    process::exit(1);
+                }
             }
         }
     };
 
+    if change_id == tracewise_core::db::FORGOTTEN {
+        let oldest = db.oldest_change_of_path(path).ok().flatten();
+        if json {
+            println!("{}", serde_json::json!({ "line": line_num, "change": null, "forgotten": true, "kept_from": oldest }));
+        } else {
+            println!(
+                "Line {line_num} in {path} was last changed by a record that was forgotten (`tracewise forget`): who and why are gone."
+            );
+            if let Some(oldest) = oldest {
+                println!("The history kept for {path} starts at {} ({}).", oldest.time.start, oldest.id);
+            }
+        }
+        return;
+    }
     let change = if change_id == "baseline" {
         baseline_change_for(path)
     } else {
@@ -505,18 +560,11 @@ pub(crate) fn run_why(json: bool, repo_paths: &RepoPaths, target: String) {
         }
     };
 
-    // Find earlier changes for this path
-    let all_changes = db.list_changes(Some(path), None).unwrap_or_default();
-    let mut history = Vec::new();
-    let mut seen_current = false;
-    for ch in all_changes {
-        if ch.id == change.id {
-            seen_current = true;
-            continue;
-        }
-        if seen_current {
-            history.push(ch);
-        }
+    // the records of this path just before this one (only the newest few: a file can have thousands)
+    let mut history =
+        if change_id == "baseline" { Vec::new() } else { db.changes_of_path_before(path, &change.id, WHY_HISTORY).unwrap_or_default() };
+    if change_id != "baseline" && history.len() < WHY_HISTORY && change.op != "create" && !history.iter().any(|c| c.op == "create") {
+        history.extend(db.baseline_for_path(path));
     }
 
     let intent_doc = if let Some(ref iid) = change.intent {
@@ -565,9 +613,13 @@ pub(crate) fn run_why(json: bool, repo_paths: &RepoPaths, target: String) {
 }
 
 /// The stored text of `hash`. Unreadable is damage when the change kept line hunks; otherwise it is a big or binary file with no stored content.
-fn stored_text(blobs: &BlobStore, hash: Option<&str>, change: &tracewise_core::model::Change) -> Option<Vec<u8>> {
+fn stored_text(db: &Database, blobs: &BlobStore, hash: Option<&str>, change: &tracewise_core::model::Change) -> Option<Vec<u8>> {
     let h = hash?;
     blobs.read(h).ok().or_else(|| {
+        if db.thinned_of(&change.id).is_ok_and(|t| t.before || t.after) {
+            eprintln!("tracewise: {}", tracewise_core::db::merged_message(change));
+            process::exit(1);
+        }
         if !change.hunks.is_empty() {
             eprintln!("tracewise: the stored version {h} of {} is missing or unreadable", change.path);
             process::exit(1);
@@ -617,7 +669,7 @@ pub(crate) fn run_diff(_json: bool, repo_paths: &RepoPaths, since: Option<String
                 .or_else(|| changes.last().map(|c| (c, c.before.as_deref()))),
             None => changes.first().map(|c| (c, c.before.as_deref())),
         };
-        let before = point.and_then(|(c, h)| stored_text(&blobs, h, c));
+        let before = point.and_then(|(c, h)| stored_text(&db, &blobs, h, c));
         let current = fs::read(repo_paths.work_tree.join(&target)).ok();
         print!("{}", format_unified_diff(before.as_deref(), current.as_deref(), &target));
     }
@@ -722,16 +774,16 @@ mod blame_at_tests {
         let versions = [("h1", "a\nb\n"), ("h2", "a\nB\nc\n"), ("h3", "a\nB\n")];
         let read = |h: &str| versions.iter().find(|(k, _)| *k == h).map(|(_, v)| v.to_string());
         let changes = vec![ch(1, "create", Some("h1")), ch(2, "modify", Some("h2")), ch(3, "modify", Some("h3"))];
-        let (t, ids) = replay_blame(&changes, "c1", &read).unwrap();
+        let (t, ids) = replay_blame(&changes, "c1", &read, &HashSet::new()).unwrap();
         assert_eq!((t.as_str(), ids), ("a\nb\n", vec!["c1".to_string(), "c1".into()]));
-        let (_, ids) = replay_blame(&changes, "c2", &read).unwrap();
+        let (_, ids) = replay_blame(&changes, "c2", &read, &HashSet::new()).unwrap();
         assert_eq!(ids, ["c1", "c2", "c2"]);
-        let (t, ids) = replay_blame(&changes, "c3", &read).unwrap();
+        let (t, ids) = replay_blame(&changes, "c3", &read, &HashSet::new()).unwrap();
         assert_eq!((t.as_str(), ids), ("a\nB\n", vec!["c1".to_string(), "c2".into()]));
-        assert!(replay_blame(&changes, "nope", &read).is_err());
-        assert!(replay_blame(&changes, "c1", &|_| None).is_err());
+        assert!(replay_blame(&changes, "nope", &read, &HashSet::new()).is_err());
+        assert!(replay_blame(&changes, "c1", &|_| None, &HashSet::new()).is_err());
         let mut renamed = changes.clone();
         renamed[1].old_path = Some("g".into());
-        assert!(replay_blame(&renamed, "c3", &read).unwrap_err().contains("renamed"));
+        assert!(replay_blame(&renamed, "c3", &read, &HashSet::new()).unwrap_err().contains("renamed"));
     }
 }

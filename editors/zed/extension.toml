@@ -13,3 +13,13 @@ languages = [
   "Elixir", "Lua", "Dart", "Svelte", "HTML", "CSS", "SCSS", "JSON", "JSONC", "YAML", "TOML", "Markdown", "Shell Script",
   "SQL", "Dockerfile", "Plain Text",
 ]
+
+# Zed's agent gets Tracewise's tools (before_edit, after_edit, why, blame, log) with no setup.
+[context_servers.tracewise]
+
+# The one thing this extension may do beyond starting tracewise: download the command line from Tracewise's own GitHub
+# releases when it is not installed. `granted_extension_capabilities` in Zed's settings can narrow or remove it.
+[[capabilities]]
+kind = "download_file"
+host = "github.com"
+path = ["cmdworks", "tracewise", "**"]

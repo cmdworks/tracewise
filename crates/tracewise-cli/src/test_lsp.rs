@@ -10,6 +10,13 @@ const BLAME: &str = r#"[
  {"line":5,"text":"// hand edit","change":"01M7ZVPH6CYV3Z7X9D6W7CVH76","actor":{"kind":"human","name":"as"},"time":"2026-11-22T11:00:00Z","why":null}
 ]"#;
 
+/// Runs a stand-in once and forgets that call. macOS scans a program the first time it runs, which can take seconds on a busy
+/// machine; without this, that scan lands inside a test's deadline and the test fails for a reason that is not the server's.
+fn warm(program: &Path, calls: &Path) {
+    let _ = std::process::Command::new(program).arg("warm-up").output();
+    let _ = std::fs::remove_file(calls);
+}
+
 /// A stand-in for `tracewise`: answers `blame` with the rows above and records every call.
 fn fake() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -24,6 +31,7 @@ fn fake() -> (tempfile::TempDir, PathBuf, PathBuf) {
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     (dir, program, calls)
 }
 
@@ -217,6 +225,7 @@ fn fake_blame(snippet: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     (dir, program, calls)
 }
 
@@ -226,7 +235,7 @@ fn count(calls: &Path, what: &str) -> usize {
 
 #[test]
 fn a_stuck_blame_is_killed_at_the_deadline_and_not_asked_again_straight_away() {
-    // the deadline is generous: the first run of a program that was just written can take a moment on macOS (it is scanned first)
+    // the program already ran once (`warm`), so the deadline only has to cover a shell starting under load
     let (_d, program, calls) = fake_blame("sleep 30");
     let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
     open(&mut server, URI);
@@ -355,13 +364,15 @@ fn a_save_asks_why_and_the_chosen_button_becomes_the_note() {
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
     server.handle(&request(1, "initialize", json!({ "initializationOptions": { "askWhen": "every-save" } })));
     server.handle(&notify("textDocument/didSave", json!({ "textDocument": doc(URI) })));
     let sent = std::mem::take(&mut server.outbox);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["method"], "window/showMessageRequest");
-    let titles: Vec<_> = sent[0]["params"]["actions"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap().to_string()).collect();
+    let titles: Vec<_> =
+        sent[0]["params"]["actions"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap().to_string()).collect();
     assert_eq!(titles, ["Bug fix", "Refactor", "New feature", "Type my own…", "Skip", "Don't ask again"]);
     let id = sent[0]["id"].clone();
     server.handle(&json!({ "jsonrpc": "2.0", "id": id, "result": { "title": "Refactor" } }));
@@ -371,7 +382,8 @@ fn a_save_asks_why_and_the_chosen_button_becomes_the_note() {
     server.handle(&json!({ "jsonrpc": "2.0", "id": id, "result": { "title": "Bug fix" } }));
     server.handle(&notify("textDocument/didSave", json!({ "textDocument": doc(URI) })));
     let second = std::mem::take(&mut server.outbox);
-    let titles: Vec<_> = second[0]["params"]["actions"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap().to_string()).collect();
+    let titles: Vec<_> =
+        second[0]["params"]["actions"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap().to_string()).collect();
     assert_eq!(titles[0], "Same as last: Refactor", "the previous answer is offered first");
     let id2 = second[0]["id"].clone();
     server.handle(&json!({ "jsonrpc": "2.0", "id": id2, "result": null }));
@@ -393,8 +405,16 @@ fn when_server(options: Value) -> (tempfile::TempDir, Server, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("tracewise");
     let calls = dir.path().join("calls.log");
-    std::fs::write(&program, format!("#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$*\" in\n  *record*) echo '{{\"changes\":[\"c1\"]}}' ;;\n  *) echo '{{}}' ;;\nesac\n", calls.display())).unwrap();
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$*\" in\n  *record*) echo '{{\"changes\":[\"c1\"]}}' ;;\n  *) echo '{{}}' ;;\nesac\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
     server.handle(&request(1, "initialize", json!({ "initializationOptions": options })));
     (dir, server, calls)
@@ -492,6 +512,7 @@ fn type_my_own_opens_a_file_and_saving_it_notes_what_was_typed() {
     let calls = dir.path().join("calls.log");
     std::fs::write(&program, format!("#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$*\" in\n  *record*) echo '{{\"changes\":[\"c1\"]}}' ;;\n  *status*) echo '{{\"data_dir\":\"{}\"}}' ;;\n  *) echo '{{}}' ;;\nesac\n", calls.display(), data.path().display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
     server.handle(&request(1, "initialize", json!({ "capabilities": { "window": { "showDocument": { "support": true } } }, "initializationOptions": { "askWhen": "every-save" } })));
     server.handle(&notify("textDocument/didSave", json!({ "textDocument": doc(URI) })));
@@ -523,6 +544,7 @@ fn stats_server(stats: &str, options: Value) -> (tempfile::TempDir, Server, Path
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
     server.handle(&request(1, "initialize", json!({ "initializationOptions": options })));
     (dir, server, calls)
@@ -530,7 +552,10 @@ fn stats_server(stats: &str, options: Value) -> (tempfile::TempDir, Server, Path
 
 #[test]
 fn a_whitespace_only_save_is_not_asked_about_and_gets_an_automatic_reason() {
-    let (_d, mut server, calls) = stats_server(r#"{"added_lines":1,"removed_lines":1,"added_chars":2,"removed_chars":4,"whitespace_only":true}"#, json!({ "askWhen": "every-save" }));
+    let (_d, mut server, calls) = stats_server(
+        r#"{"added_lines":1,"removed_lines":1,"added_chars":2,"removed_chars":4,"whitespace_only":true}"#,
+        json!({ "askWhen": "every-save" }),
+    );
     save(&mut server);
     assert!(server.outbox.is_empty());
     assert_eq!(count(&calls, "note c1 whitespace --auto"), 1);
@@ -560,8 +585,12 @@ fn ignored_files_are_not_asked_about_and_globs_match_as_documented() {
     assert!(tracewise_core::glob_match_anywhere("*.lock", "a/b/Cargo.lock"));
     assert!(tracewise_core::glob_match_anywhere("**/target/**", "target/debug/x"));
     assert!(tracewise_core::glob_match_anywhere("**/target/**", "crates/x/target/debug/x"));
-    assert!(tracewise_core::glob_match_anywhere("src/*.rs", "src/a.rs") && !tracewise_core::glob_match_anywhere("src/*.rs", "src/deep/a.rs"));
-    assert!(tracewise_core::glob_match_anywhere("dist/**", "dist/a/b.js") && !tracewise_core::glob_match_anywhere("dist/**", "distant/a.js"));
+    assert!(
+        tracewise_core::glob_match_anywhere("src/*.rs", "src/a.rs") && !tracewise_core::glob_match_anywhere("src/*.rs", "src/deep/a.rs")
+    );
+    assert!(
+        tracewise_core::glob_match_anywhere("dist/**", "dist/a/b.js") && !tracewise_core::glob_match_anywhere("dist/**", "distant/a.js")
+    );
     assert!(!tracewise_core::glob_match_anywhere("*.md", "docs/readme.txt"));
 }
 
@@ -574,6 +603,7 @@ fn another_server_process_can_take_the_save_of_the_reason_file() {
     let calls = dir.path().join("calls.log");
     std::fs::write(&program, format!("#!/bin/sh\necho \"$@\" >> '{}'\necho '{{}}'\n", calls.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &calls);
     let file = data.path().join("why.md");
     std::fs::write(data.path().join("why.pending.json"), json!({ "file": "/p/src/a.rs", "changes": ["c1", "c2"] }).to_string()).unwrap();
     // the person typed into the first line as well: it is still a comment, not part of the reason
@@ -593,6 +623,7 @@ fn a_typed_reason_that_is_refused_is_explained_and_kept_in_the_file() {
     let program = dir.path().join("tracewise");
     std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    warm(&program, &dir.path().join("calls.log"));
     let file = data.path().join("why.md");
     std::fs::write(data.path().join("why.pending.json"), json!({ "file": "/p/a.rs", "changes": ["c1"] }).to_string()).unwrap();
     std::fs::write(&file, format!("{}dvfb\n", WHY_HEADER_FOR_TEST)).unwrap();
@@ -607,7 +638,10 @@ fn a_typed_reason_that_is_refused_is_explained_and_kept_in_the_file() {
 
 #[test]
 fn the_client_name_decides_the_source_and_hover_says_where_a_person_edited_from() {
-    assert_eq!((source_of("Zed"), source_of("Visual Studio Code"), source_of("IntelliJ IDEA"), source_of("neovim")), ("zed", "vscode", "jetbrains", "lsp"));
+    assert_eq!(
+        (source_of("Zed"), source_of("Visual Studio Code"), source_of("IntelliJ IDEA"), source_of("neovim")),
+        ("zed", "vscode", "jetbrains", "lsp")
+    );
     let (_d, program, calls) = fake();
     let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
     server.handle(&request(1, "initialize", json!({ "clientInfo": { "name": "Zed", "version": "1" } })));
@@ -625,4 +659,34 @@ fn the_client_name_decides_the_source_and_hover_says_where_a_person_edited_from(
     assert!(hover_text(&human, chrono::Utc::now()).starts_with("**as via Zed**"), "{}", hover_text(&human, chrono::Utc::now()));
     let agent = Row { actor: Actor { kind: "agent".into(), name: Some("claude".into()) }, ..human };
     assert!(hover_text(&agent, chrono::Utc::now()).starts_with("**claude**"), "only a person is 'via' an editor");
+}
+
+#[test]
+fn a_save_made_while_an_agent_edits_is_not_asked_about() {
+    // Zed saves what its agent wrote; the change is the agent's (or unclear while its window is open), and the agent's
+    // after_edit brings the reason. Only the person's own changes get the question.
+    let big = r#"{"added_lines":3,"removed_lines":0,"added_chars":90,"removed_chars":0,"whitespace_only":false}"#;
+    for (kind, asked) in [("ambiguous", false), ("agent", false), ("human", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("tracewise");
+        let calls = dir.path().join("calls.log");
+        let record = format!(
+            r#"{{"changes":["c1"],"stats":[{{"id":"c1","path":"src/a.rs","op":"modify","actor":{{"kind":"{kind}"}},"stats":{big}}}]}}"#
+        );
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$*\" in\n  *record*) echo '{record}' ;;\n  *) echo '{{}}' ;;\nesac\n",
+                calls.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        warm(&program, &calls);
+        let mut server = Server::new(program).with_timeouts(Duration::from_secs(2), Duration::from_secs(2));
+        server.handle(&request(1, "initialize", json!({ "initializationOptions": { "askWhen": "every-save" } })));
+        save(&mut server);
+        assert_eq!(!server.outbox.is_empty(), asked, "{kind}: {:?}", server.outbox);
+        assert_eq!(count(&calls, "--auto"), 0, "{kind}: no automatic reason either, so the agent's can fill the gap");
+    }
 }

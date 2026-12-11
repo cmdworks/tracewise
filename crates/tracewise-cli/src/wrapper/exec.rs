@@ -61,33 +61,6 @@ pub fn find_clone_target(git_args: &[String]) -> Option<PathBuf> {
     }
 }
 
-pub(crate) fn is_working_tree_changing_subcmd(sub: &str) -> bool {
-    matches!(
-        sub,
-        "checkout"
-            | "switch"
-            | "reset"
-            | "restore"
-            | "merge"
-            | "rebase"
-            | "pull"
-            | "stash"
-            | "commit"
-            | "apply"
-            | "clean"
-            | "cherry-pick"
-            | "revert"
-            | "am"
-            | "mv"
-            | "rm"
-            | "sparse-checkout"
-            | "submodule"
-            | "bisect"
-            | "read-tree"
-            | "checkout-index"
-    )
-}
-
 pub(crate) fn fast_read_only_git_exec(git_args: &[String]) {
     let real_git = find_real_git(None);
     tracewise_platform::process::fast_exec(&real_git, git_args, Some("git"), None, None);
@@ -117,9 +90,7 @@ pub(crate) fn prepare_git_pre_state(real_git: &Path, git_args: &[String]) -> Git
     let now = tracewise_core::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
     let dirty_before: Vec<PathBuf> = match &repo_paths_before {
-        Some(rp) if git_args.iter().find(|a| !a.starts_with('-')).is_some_and(|s| is_working_tree_changing_subcmd(s)) => {
-            dirty_paths(real_git, &rp.work_tree)
-        }
+        Some(rp) if is_worktree_mutating_git(git_args) => dirty_paths(real_git, &rp.work_tree),
         _ => Vec::new(),
     };
 

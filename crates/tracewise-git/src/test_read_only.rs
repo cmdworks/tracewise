@@ -46,3 +46,27 @@ fn test_is_read_only_git() {
     assert!(is_read_only_git(&["--git-dir=foo", "rev-parse", "HEAD"]));
     assert!(!is_read_only_git(&["-C", "dir", "checkout", "main"]));
 }
+
+#[test]
+fn an_alias_is_judged_by_what_it_runs_and_worktree_remove_is_not_read_only() {
+    let d = std::env::temp_dir().join(format!("tw-alias-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&d).args(args).output().unwrap().status.success());
+    git(&["init", "-q"]);
+    git(&["config", "alias.co", "checkout"]);
+    git(&["config", "alias.st", "status -sb"]);
+    git(&["config", "alias.sh", "!echo hi"]);
+    git(&["config", "alias.a", "b"]);
+    git(&["config", "alias.b", "a"]);
+    let dir = d.to_str().unwrap();
+    assert!(is_worktree_mutating_git(&["-C", dir, "co", "main"]));
+    assert!(!is_read_only_git(&["-C", dir, "co", "main"]));
+    assert!(!is_worktree_mutating_git(&["-C", dir, "st"]));
+    assert!(is_worktree_mutating_git(&["-C", dir, "sh"]), "a shell alias can run anything");
+    assert!(!is_worktree_mutating_git(&["-C", dir, "a"]), "an alias loop ends");
+    assert!(!is_worktree_mutating_git(&["-C", dir, "nosuchcommand"]));
+    assert!(!is_read_only_git(&["worktree", "remove", "x"]));
+    assert!(is_read_only_git(&["worktree", "list"]));
+    let _ = std::fs::remove_dir_all(&d);
+}

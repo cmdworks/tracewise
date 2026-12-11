@@ -224,7 +224,8 @@ fn log_says_whether_a_reason_is_automatic() {
     let repo = Repo::new("");
     repo.write("a.txt", "one\n");
     let id = changes_of(&record(&repo, &["a.txt"])).remove(0);
-    let row = |repo: &Repo| repo.me(&["log", "--json"]).json().as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).cloned().unwrap();
+    let row =
+        |repo: &Repo| repo.me(&["log", "--json"]).json().as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).cloned().unwrap();
     assert_eq!(row(&repo)["why_auto"], false, "no reason at all");
     assert!(repo.me(&["note", &id, "whitespace", "--auto"]).ok());
     assert_eq!(row(&repo)["why_auto"], true);
