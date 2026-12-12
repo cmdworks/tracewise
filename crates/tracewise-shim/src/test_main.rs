@@ -12,8 +12,12 @@ fn test_is_tracewise_bin_name() {
     assert!(!is_tracewise_bin_name("awk"));
 }
 
+/// One test sets `TRACEWISE_REAL_SED`, which every look for `sed` reads: they take turns.
+static SED_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn test_find_real_tool_override() {
+    let _env = SED_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let fake = dir.path().join("fake_sed");
     fs::write(&fake, b"#!/bin/sh\n").unwrap();
@@ -30,6 +34,7 @@ fn test_find_real_tool_override() {
 
 #[test]
 fn test_find_real_tool_skips_tracewise_binaries() {
+    let _env = SED_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempdir().unwrap();
     let bin_dir = dir.path().join("bin");
     let shim_dir = dir.path().join("shims");

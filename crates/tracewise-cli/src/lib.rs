@@ -544,7 +544,7 @@ pub fn main() {
 
     let db_path = repo_paths.data_dir().join("tracewise.db");
     if db_path.exists() {
-        if let Ok(db) = Database::open(&db_path) {
+        if let Ok(mut db) = Database::open(&db_path) {
             let _ = db.import_spool(&repo_paths.data_dir());
             let _ = db.clean_expired_locks(&repo_paths.work_tree);
         }

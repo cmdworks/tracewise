@@ -235,3 +235,26 @@ fn a_long_backlog_is_pushed_in_batches_another_machine_can_import() {
     let count = Database::open(&data_b.join("tracewise.db")).unwrap().change_heads().unwrap().len();
     assert_eq!(count, total, "the other machine holds every record");
 }
+
+#[test]
+fn a_push_that_cannot_sign_leaves_no_unsigned_batch_behind() {
+    use crate::db::Database;
+    let tmp = tempfile::tempdir().unwrap();
+    let (repo, data) = (tmp.path().join("r"), tmp.path().join("d"));
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    let url = format!("file://{}", tmp.path().join("meta.git").display());
+    write_tracewiseconfig(&repo, &url, "metadata").unwrap();
+    trust_remote(&data, &url).unwrap();
+    let db = Database::open(&data.join("tracewise.db")).unwrap();
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    crate::scan_specific_paths(&repo, &data, "main", "", &crate::ScanOptions::default(), &["a.txt".into()]).unwrap();
+    drop(db);
+    // another machine's key is pinned under this device's id
+    let pins = format!("{{\"{}\": \"{}\"}}", crate::identity::device_for(&data), "0".repeat(64));
+    fs::write(data.join("device-keys.json"), pins).unwrap();
+
+    let err = push(&repo, &data).unwrap_err().to_string();
+    assert!(err.contains("signing key differs"), "{err}");
+    assert_eq!(fs::read_dir(data.join("batches")).unwrap().count(), 0);
+}

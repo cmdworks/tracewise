@@ -144,7 +144,7 @@ fn window_is_live(db: &Database, w: &crate::model::Window) -> bool {
         return w.end.as_deref().is_some_and(|e| e > now.as_str());
     }
     let shell_pid = w.id.strip_prefix("shell_proc_").or_else(|| w.id.strip_prefix("shell_")).and_then(|rest| rest.parse::<i32>().ok());
-    let dead_shell = w.kind == "shell" && shell_pid.is_some_and(|pid| !pid_alive(pid));
+    let dead_shell = w.kind == "shell" && shell_pid.is_some_and(|pid| !pid_alive(pid) || pid_was_reused(pid, &w.start));
     // an agent whose tool call never reported back (crash) leaves its window open: give those 2 hours
     // a tool call of an agent is over within minutes; one that never reported back failed or was interrupted
     let max_age = match w.kind.as_str() {
@@ -160,6 +160,13 @@ fn window_is_live(db: &Database, w: &crate::model::Window) -> bool {
         return false;
     }
     true
+}
+
+/// The shell that opened the window was running then: a process with its number that started later is a different one.
+fn pid_was_reused(pid: i32, window_start: &str) -> bool {
+    let Ok(opened) = chrono::DateTime::parse_from_rfc3339(window_start) else { return false };
+    // a few seconds of leeway for a clock that was adjusted in between
+    tracewise_platform::process::started_at(pid as u32).is_some_and(|started| started as i64 > opened.timestamp() + 5)
 }
 
 fn pid_alive(pid: i32) -> bool {
@@ -178,4 +185,16 @@ pub(crate) fn check_lock_conflict(db: &Database, path: &str, current_actor: &Act
         }
     }
     None
+}
+
+#[cfg(test)]
+mod reused_pid_tests {
+    #[test]
+    fn a_process_younger_than_the_window_is_not_the_shell_that_opened_it() {
+        let me = std::process::id() as i32;
+        let at = |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339();
+        // this test process certainly did not exist a day ago, and certainly does now
+        assert!(super::pid_was_reused(me, &at(chrono::Utc::now() - chrono::Duration::days(1))));
+        assert!(!super::pid_was_reused(me, &at(chrono::Utc::now())));
+    }
 }

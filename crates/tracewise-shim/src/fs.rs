@@ -35,11 +35,38 @@ fn files_skipping_option_values(args: &[String], value_flags: &[&str]) -> Vec<Pa
     files
 }
 
-/// The operands as sources and the last one as the destination; None with fewer than two.
+/// The operands as sources and the destination: the one named by GNU's `-t` (`--target-directory`), else the last operand.
+/// None without at least one of each.
+fn split_dest(args: &[String]) -> Option<(Vec<String>, String)> {
+    let mut target = None;
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--" {
+            rest.push(a.clone());
+            rest.extend(it.by_ref().cloned());
+        } else if let Some(dir) = a.strip_prefix("--target-directory=") {
+            target = Some(dir.to_string());
+        } else if a == "--target-directory" {
+            target = it.next().cloned();
+        } else if let Some((_, glued)) = a.strip_prefix('-').filter(|f| !f.starts_with('-')).and_then(|f| f.split_once('t')) {
+            // `-t dir`, `-rt dir`, `-tdir`
+            target = if glued.is_empty() { it.next().cloned() } else { Some(glued.to_string()) };
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    let mut sources: Vec<String> = operands(&rest).into_iter().cloned().collect();
+    let dest = match target {
+        Some(dir) => dir,
+        None => sources.pop()?,
+    };
+    (!sources.is_empty()).then_some((sources, dest))
+}
+
 fn sources_and_dest(args: &[String]) -> Option<(Vec<PathBuf>, PathBuf)> {
-    let non_flags: Vec<&String> = operands(args).into_iter().collect();
-    let (dest, sources) = non_flags.split_last().filter(|(_, s)| !s.is_empty())?;
-    Some((sources.iter().map(|s| PathBuf::from(*s)).collect(), PathBuf::from(*dest)))
+    let (sources, dest) = split_dest(args)?;
+    Some((sources.into_iter().map(PathBuf::from).collect(), PathBuf::from(dest)))
 }
 
 pub fn detect_tee_targets(args: &[String]) -> WriteTargets {
@@ -109,18 +136,12 @@ pub fn detect_touch_targets(args: &[String]) -> WriteTargets {
     paths_or(files_skipping_option_values(args, &["-d", "-t", "-r", "--date", "--reference"]), WriteTargets::AnyInCwd)
 }
 
-/// `cp` and `mv`: the source operands and the destination (the last operand). None for any other tool or fewer
-/// than two operands.
+/// `cp` and `mv`: the source operands and the destination. None for any other tool or without both.
 pub fn copy_operands(tool: &str, args: &[String]) -> Option<(Vec<String>, String)> {
     if tool != "cp" && tool != "mv" {
         return None;
     }
-    let ops = operands(args);
-    if ops.len() < 2 {
-        return None;
-    }
-    let (dest, sources) = ops.split_last()?;
-    Some((sources.iter().map(|s| s.to_string()).collect(), dest.to_string()))
+    split_dest(args)
 }
 
 pub fn detect_fs_targets(tool: &str, args: &[String]) -> Option<WriteTargets> {

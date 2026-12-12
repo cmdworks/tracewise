@@ -3,8 +3,11 @@ use std::fs;
 
 #[test]
 fn test_device_id_env() {
+    let _env = crate::test_env::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var("TRACEWISE_DEVICE", "dev-custom");
-    assert_eq!(get_device_id(), "dev-custom");
+    let got = get_device_id();
+    std::env::remove_var("TRACEWISE_DEVICE");
+    assert_eq!(got, "dev-custom");
 }
 
 #[test]

@@ -90,7 +90,9 @@ fn predict_token_files(prog: &str, tokens: &[String], depth: usize, files: &mut 
         }
         "cp" => {
             let non_flags: Vec<&String> = tokens[1..].iter().filter(|t| !t.starts_with('-')).collect();
-            if let Some(dest) = non_flags.last() {
+            // GNU's `cp -t dir files...` names the destination first
+            let named = tokens.iter().position(|t| t == "-t").and_then(|i| tokens.get(i + 1));
+            if let Some(dest) = named.or(non_flags.last().copied()) {
                 let clean = clean_path(dest);
                 if !clean.is_empty() {
                     files.push(PathBuf::from(clean));

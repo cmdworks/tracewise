@@ -14,6 +14,11 @@ fn copy_operands_split_sources_and_destination() {
         Some((vec!["src".to_string(), "lib".to_string()], "/out".to_string()))
     );
     assert_eq!(copy_operands("mv", &v(&["a"])), None);
+    // GNU's `-t`: the destination comes first
+    for flags in [&["-t", "out"][..], &["-rtout"], &["-vt", "out"], &["--target-directory=out"], &["--target-directory", "out"]] {
+        let args: Vec<String> = flags.iter().chain(&["a", "b"]).map(|s| s.to_string()).collect();
+        assert_eq!(copy_operands("cp", &args), Some((v(&["a", "b"]), "out".to_string())), "{flags:?}");
+    }
     assert_eq!(copy_operands("rm", &v(&["a", "b"])), None);
 }
 

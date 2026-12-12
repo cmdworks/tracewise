@@ -72,7 +72,7 @@ impl Database {
     /// Windows of work an agent started in the background (written with their expiry as `end`).
     pub fn list_background_windows(&self) -> Result<Vec<Window>> {
         let now = crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        Ok(self.windows_where("WHERE kind = 'agent_background' AND end > ?1 ORDER BY start ASC", params![now])?)
+        self.windows_where("WHERE kind = 'agent_background' AND end > ?1 ORDER BY start ASC", params![now])
     }
 
     /// Ends a background window now. False when there is no such live window.

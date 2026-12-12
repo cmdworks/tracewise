@@ -29,24 +29,10 @@ pub(crate) fn daemon_global(json: bool, action: DaemonAction, repo: Option<&Repo
     }
 }
 
-/// Keeps `daemon.log` from growing without end: over 10 MB it becomes `daemon.log.1` (older copies shift up, three are kept) (J10).
-fn rotate_log(tracewise_home: &std::path::Path) {
-    let log = tracewise_home.join("daemon.log");
-    if fs::metadata(&log).map(|m| m.len()).unwrap_or(0) <= 10 * 1024 * 1024 {
-        return;
-    }
-    let numbered = |n: u32| tracewise_home.join(format!("daemon.log.{n}"));
-    let _ = fs::remove_file(numbered(3));
-    for n in (1..3).rev() {
-        let _ = fs::rename(numbered(n), numbered(n + 1));
-    }
-    let _ = fs::rename(&log, numbered(1));
-}
-
 fn daemon_run_action(repo: Option<&RepoPaths>) {
     let tracewise_home = tracewise_core::get_tracewise_home();
     let _ = tracewise_platform::private::create_dir_all(&tracewise_home);
-    rotate_log(&tracewise_home);
+    tracewise_platform::service::rotate_log(&tracewise_home);
     let pid_file = tracewise_home.join("daemon.pid");
     let my_pid = std::process::id();
     if let Some(other) =
@@ -107,7 +93,7 @@ fn daemon_start_action(repo: Option<&RepoPaths>) {
     };
     let tracewise_home = tracewise_core::get_tracewise_home();
     let _ = tracewise_platform::private::create_dir_all(&tracewise_home);
-    rotate_log(&tracewise_home);
+    tracewise_platform::service::rotate_log(&tracewise_home);
     let log_path = tracewise_home.join("daemon.log");
     let log_file = match fs::OpenOptions::new().create(true).append(true).open(&log_path) {
         Ok(f) => f,
@@ -151,11 +137,16 @@ fn daemon_stop_action() {
     if let Ok(content) = fs::read_to_string(&pid_file) {
         if let Ok(pid) = content.trim().parse::<i32>() {
             let _ = tracewise_platform::signal::terminate_daemon(pid);
-            for _ in 0..20 {
+            for _ in 0..50 {
                 if !daemon_pid_is_alive(pid as u32) {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            // keep the pid file: without it a second daemon would start next to this one
+            if daemon_pid_is_alive(pid as u32) {
+                eprintln!("tracewise: the daemon (pid {pid}) did not stop; try again, or end it with `kill -9 {pid}`");
+                process::exit(1);
             }
         }
         let _ = fs::remove_file(&pid_file);

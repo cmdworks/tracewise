@@ -3,7 +3,8 @@
 //! The plan (which changes to take back, which undos to put back) comes from `tracewise_core::steps`. Each action then runs as the
 //! ordinary `tracewise undo <id>` or `tracewise undo --redo <id>`, in a process of its own, so every one keeps the rules of the
 //! single command (an agent may not undo a person's change, a conflict is refused) and records its own step. The first refusal
-//! stops the run; what was done stays recorded, and the output says how far it got.
+//! stops the run; what was done stays recorded, and the output says how far it got. The exception: `--steps` and `--to` pass
+//! over a binary or oversize file, whose content was never recorded, leave it as it is and say so.
 use super::*;
 use tracewise_core::steps::{self, Action};
 
@@ -124,8 +125,19 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
         }
     };
     let mut done = Vec::new();
+    let mut skipped = Vec::new();
     let mut failed: Option<serde_json::Value> = None;
-    for (action, shown) in plan.iter().zip(&actions) {
+    // going back N steps looks further than N when some cannot be taken back; `--and` names its changes, so none is passed over
+    let (run, wanted, may_skip) = match &mode {
+        Mode::Back(n) => (steps::plan_back(&list, usize::MAX), *n, true),
+        Mode::To(_) => (plan.clone(), usize::MAX, true),
+        _ => (plan.clone(), usize::MAX, false),
+    };
+    for action in &run {
+        if done.len() == wanted {
+            break;
+        }
+        let shown = describe(action);
         let mut cmd = std::process::Command::new(&exe);
         cmd.arg("-C").arg(&repo_paths.work_tree).arg("--json").arg("undo");
         match action {
@@ -147,7 +159,9 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
             Err(e) => (false, e.to_string()),
         };
         if ok {
-            done.push(shown.clone());
+            done.push(shown);
+        } else if may_skip && content_was_never_recorded(&message) {
+            skipped.push(shown);
         } else {
             failed = Some(serde_json::json!({ "step": shown, "message": message }));
             break;
@@ -155,10 +169,17 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
     }
 
     if json {
-        println!("{}", serde_json::json!({ "plan": actions, "done": done, "failed": failed, "dry_run": false }));
+        println!("{}", serde_json::json!({ "plan": actions, "done": done, "skipped": skipped, "failed": failed, "dry_run": false }));
     } else {
         for a in &done {
             println!("{}", plan_line(a).replacen("undo ", "undid ", 1).replacen("redo ", "redid ", 1));
+        }
+        for a in &skipped {
+            println!(
+                "left as it is: #{} {} (binary or too large: its content is not recorded)",
+                a["step"],
+                a["path"].as_str().unwrap_or("")
+            );
         }
         if let Some(f) = &failed {
             eprintln!(
@@ -175,6 +196,11 @@ pub(crate) fn run_stepping(json: bool, repo_paths: &RepoPaths, mode: Mode, dry_r
     if failed.is_some() {
         process::exit(1);
     }
+}
+
+/// Whether `undo` refused because there is no content to put back (see `check_path_binary_or_hash_only`).
+fn content_was_never_recorded(message: &str) -> bool {
+    message.contains("cannot undo: binary file") || message.contains("cannot undo: file was recorded by hash only")
 }
 
 /// `undo #7 src/parser.rs` or `redo #10 (puts back #9 src/parser.rs)`.

@@ -116,6 +116,32 @@ pub fn get_ppid(pid: u32) -> Option<u32> {
     }
 }
 
+/// When the process started, in seconds since 1970; `None` when the system will not say.
+pub fn started_at(pid: u32) -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid as libc::c_int];
+        let mut kinfo = [0u8; 648];
+        let mut size = std::mem::size_of_val(&kinfo);
+        let ret = unsafe { libc::sysctl(mib.as_mut_ptr(), 4, kinfo.as_mut_ptr() as *mut libc::c_void, &mut size, std::ptr::null_mut(), 0) };
+        // `kinfo_proc` begins with the start time (`kp_proc.p_starttime.tv_sec`)
+        (ret == 0 && size >= 576).then(|| u64::from_ne_bytes(kinfo[..8].try_into().expect("8 bytes")))
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // the folder of a process in /proc is made when the process is
+        let made = std::fs::metadata(format!("/proc/{pid}")).and_then(|m| m.modified()).ok()?;
+        made.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// A text that a macOS `proc_*` call writes into a buffer of `size` bytes for `pid`.
 #[cfg(target_os = "macos")]
 fn mac_proc_text(pid: u32, size: usize, call: unsafe extern "C" fn(libc::c_int, *mut libc::c_void, u32) -> libc::c_int) -> Option<String> {

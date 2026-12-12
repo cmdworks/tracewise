@@ -51,23 +51,11 @@ fn push_batch(data_dir: &Path, cfg: &ShareConfig, db: &Database, unpushed: &[Cha
 
     let batch_dir = data_dir.join("batches").join(&batch_id);
     fs::create_dir_all(&batch_dir)?;
-
-    write_batch_metadata(&batch_dir, &meta)?;
-    write_batch_changes(&batch_dir, unpushed)?;
-    write_batch_intents(&batch_dir, unpushed, db, &meta)?;
-    write_batch_commands(&batch_dir, unpushed, db)?;
-    write_batch_blobs(&batch_dir, unpushed, data_dir, &cfg.level)?;
-
-    if cfg.encrypt {
-        let key_id = super::crypt::encrypt_batch(data_dir, &batch_dir)?;
-        let mut meta_value: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(batch_dir.join("batch.json"))?).map_err(|e| io::Error::other(e.to_string()))?;
-        meta_value["encrypted"] = true.into();
-        meta_value["key_id"] = key_id.into();
-        fs::write(batch_dir.join("batch.json"), serde_json::to_string_pretty(&meta_value).unwrap_or_default())?;
+    // a batch left unfinished (the key refused, the disk full) is unsigned, and `rebuild` refuses the whole history over it
+    if let Err(e) = write_signed_batch(data_dir, cfg, db, &batch_dir, &meta, unpushed) {
+        let _ = fs::remove_dir_all(&batch_dir);
+        return Err(e);
     }
-    // signed last: the signature covers the encrypted bytes
-    super::sign::sign_batch(data_dir, &batch_dir, &device_id)?;
 
     let remote_dir = data_dir.join("remote");
     ensure_companion_repo(&cfg.remote, &remote_dir)?;
@@ -83,6 +71,32 @@ fn push_batch(data_dir: &Path, cfg: &ShareConfig, db: &Database, unpushed: &[Cha
     let _ = db.mark_batch_imported(&batch_id);
 
     Ok(batch_id)
+}
+
+fn write_signed_batch(
+    data_dir: &Path,
+    cfg: &ShareConfig,
+    db: &Database,
+    batch_dir: &Path,
+    meta: &BatchMeta,
+    unpushed: &[Change],
+) -> io::Result<()> {
+    write_batch_metadata(batch_dir, meta)?;
+    write_batch_changes(batch_dir, unpushed)?;
+    write_batch_intents(batch_dir, unpushed, db, meta)?;
+    write_batch_commands(batch_dir, unpushed, db)?;
+    write_batch_blobs(batch_dir, unpushed, data_dir, &cfg.level)?;
+
+    if cfg.encrypt {
+        let key_id = super::crypt::encrypt_batch(data_dir, batch_dir)?;
+        let mut meta_value: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(batch_dir.join("batch.json"))?).map_err(|e| io::Error::other(e.to_string()))?;
+        meta_value["encrypted"] = true.into();
+        meta_value["key_id"] = key_id.into();
+        fs::write(batch_dir.join("batch.json"), serde_json::to_string_pretty(&meta_value).unwrap_or_default())?;
+    }
+    // signed last: the signature covers the encrypted bytes
+    super::sign::sign_batch(data_dir, batch_dir, &meta.device)
 }
 
 fn write_batch_metadata(batch_dir: &Path, meta: &BatchMeta) -> io::Result<()> {

@@ -157,6 +157,7 @@ fn watch_repo(
                 quiet = none_held.then(|| db_stamp(&data_dir));
             }
             move || {
+                tracewise_platform::service::rotate_log(&tracewise_home());
                 if quiet.as_ref().is_some_and(|q| *q == db_stamp(&data_dir)) {
                     return;
                 }

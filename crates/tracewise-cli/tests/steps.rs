@@ -196,3 +196,21 @@ fn and_needs_one_change_id_and_a_known_scope() {
     assert!(!gone.ok() && gone.err.contains("change not found"), "{}", gone.err);
     assert_eq!(repo.read("b.txt"), "edited\n", "none of that changed anything");
 }
+
+#[test]
+fn a_binary_file_is_left_as_it_is_and_stepping_goes_on_past_it() {
+    let repo = repo();
+    repo.edit_as("agent:codex:s1", "logo.bin", "\0\u{1}\u{2}"); // step 4: its content is not recorded
+
+    // one step back means one step really taken back, not "stuck at the binary file"
+    let one = repo.me(&["undo", "--steps", "1"]);
+    assert!(one.ok(), "{}", one.err);
+    assert_eq!(files(&repo), [EDITED, EDITED, "base\n"]);
+    assert!(one.out.contains("left as it is: #4 logo.bin") && one.out.contains("1 step recorded"), "{}", one.out);
+
+    let to = repo.me(&["undo", "--to", "0", "--json"]);
+    assert!(to.ok(), "{}", to.err);
+    assert_eq!(files(&repo), ["base\n", "base\n", "base\n"]);
+    assert_eq!(to.json()["skipped"][0]["path"], "logo.bin");
+    assert_eq!(repo.read("logo.bin"), "\0\u{1}\u{2}");
+}

@@ -233,7 +233,7 @@ pub(crate) fn choose_here(question: &str, options: &[(String, String)], default:
             Some(Key::Digit(n)) if (1..=options.len()).contains(&n) => selected = n - 1,
             Some(Key::Enter) => break,
             Some(Key::Abort) | None => {
-                let _ = write!(out, "\x1b[?25h\n");
+                let _ = writeln!(out, "\x1b[?25h");
                 drop(_raw);
                 eprintln!("tracewise: setup cancelled");
                 std::process::exit(130);

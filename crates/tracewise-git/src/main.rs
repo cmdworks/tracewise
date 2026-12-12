@@ -1,6 +1,6 @@
-use std::path::Path;
 #[cfg(test)]
-use std::{fs, path::PathBuf};
+use std::fs;
+use std::path::Path;
 
 mod read_only;
 use read_only::is_read_only_git;

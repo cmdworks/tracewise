@@ -118,7 +118,7 @@ fn turning_the_terminal_off_takes_only_tracewises_lines_out_and_keeps_the_progra
     // agent hooks call `tracewise` by name, so the programs stay on PATH with every preset; only the shims and the hook go
     let zshenv = fs::read_to_string(env.zshenv()).unwrap();
     assert!(zshenv.contains(".tracewise/bin") && !zshenv.contains("shims"), "{zshenv}");
-    assert!(probe(&env).terminal == false);
+    assert!(!probe(&env).terminal);
     apply(&env, named(&presets, "balanced"), false).unwrap();
     assert!(fs::read_to_string(env.zshenv()).unwrap().contains("shims"));
     assert!(probe(&env).terminal);

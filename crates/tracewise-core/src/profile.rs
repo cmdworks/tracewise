@@ -90,6 +90,9 @@ impl ProfileConfig {
     /// Parse `[profile]` section from `.tracewiseconfig` content.
     pub fn parse_tracewiseconfig_content(content: &str, config: &mut Self) {
         let mut in_profile_section = false;
+        // a `[share]` section that names a remote (what `tracewise share init` writes) is sharing switched on,
+        // unless `[profile] share = false` says otherwise
+        let (mut in_share_section, mut has_remote, mut switched_off) = (false, false, false);
         for line in content.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -98,11 +101,13 @@ impl ProfileConfig {
             if trimmed.starts_with('[') && trimmed.ends_with(']') {
                 let sec = trimmed[1..trimmed.len() - 1].trim();
                 in_profile_section = sec == "profile";
+                in_share_section = sec == "share";
                 if in_profile_section {
                     *config = Self::core();
                 }
                 continue;
             }
+            has_remote |= in_share_section && trimmed.split_once('=').is_some_and(|(k, _)| k.trim() == "remote");
             if !in_profile_section {
                 continue;
             }
@@ -130,11 +135,13 @@ impl ProfileConfig {
                     }
                     "share" => {
                         config.share = v == "true" || v == "1" || v == "yes";
+                        switched_off = !config.share;
                     }
                     _ => {}
                 }
             }
         }
+        config.share |= has_remote && !switched_off;
     }
 
     /// Mistakes in the `[profile]` section that are otherwise ignored without a word (`name = "coordination"` stays core).

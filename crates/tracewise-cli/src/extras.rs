@@ -109,8 +109,18 @@ pub(crate) fn install_zed(archive: &Path, home: &Path) -> Result<PathBuf, String
         let _ = std::fs::remove_dir_all(&staged);
         return Err("the Zed archive is not a complete extension".into());
     }
-    let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&staged, &dest).map_err(|e| format!("cannot install into {}: {e}", dest.display()))?;
+    // the old copy is only moved aside until the new one is in place
+    let old = zed_extensions_dir(home).join(".tracewise-old");
+    let _ = std::fs::remove_dir_all(&old);
+    let had_old = std::fs::rename(&dest, &old).is_ok();
+    if let Err(e) = std::fs::rename(&staged, &dest) {
+        if had_old {
+            let _ = std::fs::rename(&old, &dest);
+        }
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(format!("cannot install into {}: {e}", dest.display()));
+    }
+    let _ = std::fs::remove_dir_all(&old);
     Ok(dest)
 }
 
@@ -213,6 +223,7 @@ mod tests {
         assert!(dest.join("extension.wasm").is_file() && dest.join("extension.toml").is_file());
         assert!(!dest.join("stale").exists());
         assert!(!zed_extensions_dir(&home).join(".tracewise-new").exists());
+        assert!(!zed_extensions_dir(&home).join(".tracewise-old").exists());
         let bad = archive(&d.path().join("b"), "bad.tar.gz", &["extension.toml"]);
         assert!(install_zed(&bad, &home).is_err());
         assert!(dest.join("extension.wasm").is_file(), "a bad archive leaves the installed extension alone");

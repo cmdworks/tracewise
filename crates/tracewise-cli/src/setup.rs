@@ -240,7 +240,7 @@ fn print_setup_result(env: &Env, m: &Manifest, opts: &SetupOptions, editor_notes
     }
     println!("\n  {}", paint(BOLD, "Next"));
     println!("    {}  Open a new terminal", paint(DIM, "1"));
-    println!("    {}  {}", paint(DIM, "2"), "cd your-project && tracewise init");
+    println!("    {}  cd your-project && tracewise init", paint(DIM, "2"));
     println!("    {}  tracewise agent install claude   {}", paint(DIM, "3"), paint(DIM, "(optional: exact credit for an agent)"));
     println!();
     crate::ui::print_wrapped(

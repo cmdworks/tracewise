@@ -22,3 +22,12 @@ wildcards = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[advisories]
+ignore = [
+    # only the AVX-512 backend is wrong, and 4.x selects it on nightly compilers alone; releases are built with stable.
+    # Drop this when ed25519-dalek moves to a fixed curve25519-dalek.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend is nightly only" },
+    # not a vulnerability: no upgrade exists, and moving to jiff or time is its own piece of work.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice, no known vulnerability" },
+]

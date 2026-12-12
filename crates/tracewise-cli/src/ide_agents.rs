@@ -259,7 +259,7 @@ mod tests {
         let c = write_project_files(&dir, find("continue").unwrap()).unwrap();
         assert!(
             c[0].contains("tracewise.yaml")
-                && fs::read_to_string(dir.join(".continue/mcpServers/tracewise.yaml")).unwrap().contains("\"cursor\"") == false
+                && !fs::read_to_string(dir.join(".continue/mcpServers/tracewise.yaml")).unwrap().contains("\"cursor\"")
         );
         let w = write_project_files(&dir, find("windsurf").unwrap()).unwrap();
         assert_eq!(w.len(), 1, "{w:?}");

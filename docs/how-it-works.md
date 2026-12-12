@@ -101,6 +101,8 @@ tracewise undo --to 5 --dry-run     # always previewable: lists what would be un
 
 So back three and forward three adds six steps, and the history says exactly what happened. Each step runs as the ordinary `undo` or `undo --redo` of one change: it keeps the same rules (an agent cannot undo a person's change, a conflict is refused with the reason) and the run stops at the first refusal, with what was done recorded and the count said ("2 of 3 steps done"). `--steps` and `--to` take no change id, actor or time window.
 
+A binary file, or one too large to store, has no content to put back: `--steps` and `--to` leave it as it is, say so, and go on with the other steps.
+
 ### Undoing one step when later steps built on it
 
 You have five steps and want to undo the third, but steps 4 and 5 may have built on it. Taking back only step 3 can then conflict. `--and` says how much to take back along with it:

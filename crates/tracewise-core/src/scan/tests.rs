@@ -277,6 +277,8 @@ fn a_failed_blob_write_records_nothing_and_the_next_scan_recovers() {
 /// `verify` must notice a recorded text version whose blob is gone, and not blame hash-only files.
 #[test]
 fn a_deleted_blob_is_reported_but_a_hash_only_file_is_not() {
+    // the report covers this device's records only: another test must not change which device that is meanwhile
+    let _env = crate::test_env::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repo");
     let data_dir = repo.join(".git/tracewise");
@@ -599,8 +601,8 @@ fn an_agent_window_beats_a_long_running_shell_command() {
         end: None,
         command: None,
     };
-    // `npm start`, open for 10 minutes, owned by this test process so it counts as alive
-    db.open_window(&window(format!("shell_{}", std::process::id()), "shell", me.clone(), ago(10))).unwrap();
+    // `npm start`, open for 10 minutes; its id names no process, so there is none to find dead (or too young)
+    db.open_window(&window("shell_npm".to_string(), "shell", me.clone(), ago(10))).unwrap();
     let options = ScanOptions { actor: Some(Actor::agent("codex", "c1")), ..ScanOptions::default() };
     let (actor, candidates, _, _) = resolve_actor_candidates_confidence(&db, &options, "a.txt", true);
     assert_eq!((actor, candidates.len()), (Actor::agent("codex", "c1"), 0));

@@ -472,7 +472,7 @@ pub enum Commands {
         #[arg(
             long,
             hide = true,
-            default_value_t = 30,
+            default_value_t = crate::mcp::DEFAULT_SETTLE_SECS,
             help = "Seconds of quiet, with a task open, before its changes are recorded for the agent (0: never)"
         )]
         settle: u64,

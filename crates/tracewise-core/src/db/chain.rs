@@ -1,5 +1,5 @@
 use super::{Database, VerifyReport};
-use crate::model::{Change, FileRecord};
+use crate::model::Change;
 use rusqlite::Result;
 use std::path::Path;
 
@@ -121,7 +121,7 @@ impl Database {
         Ok(VerifyReport { ok: true, changes: changes.len(), first_bad: None })
     }
 
-    pub fn import_spool(&self, data_dir: &Path) -> Result<usize> {
+    pub fn import_spool(&mut self, data_dir: &Path) -> Result<usize> {
         let spool_dir = data_dir.join("spool");
         if !spool_dir.is_dir() {
             return Ok(0);
@@ -147,18 +147,16 @@ impl Database {
                             ch.intent = Some(intent.id);
                         }
                     }
-                    // a scan made since may already have recorded a newer version of the file: this one must not set it back
-                    if self.insert_change_imported(&ch)? && !self.has_newer_change_of_path(&ch.path, &ch.time.start, &ch.id)? {
-                        if let Some(ref after_hash) = ch.after {
-                            let _ = self.set_file(&FileRecord {
-                                path: ch.path.clone(),
-                                blob: after_hash.clone(),
-                                size: 0,
-                                mtime_ns: crate::clock::now().timestamp_nanos_opt().unwrap_or(0),
-                            });
-                        } else {
-                            let _ = self.delete_file(&ch.path);
+                    if self.insert_change_imported(&ch)? {
+                        // diff from the version the line map describes: the hook's `before` is the one in git's HEAD
+                        if let Some(known) = self.get_file(&ch.path)? {
+                            ch.before = Some(known.blob);
+                            ch.op = if ch.after.is_some() { "modify".to_string() } else { "delete".to_string() };
                         }
+                        // sets the file and its line map, unless a scan made since has already recorded a newer version.
+                        // A failure leaves the record in place and the next scan catches the file up.
+                        let blobs = crate::blob::BlobStore::new(data_dir);
+                        let _ = crate::share::fetch::apply_imported_change_to_files(&ch, self, &blobs, &Default::default());
                     }
                     let _ = std::fs::remove_file(&file);
                     imported += 1;

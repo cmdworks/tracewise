@@ -132,3 +132,25 @@ fn share_init_without_a_remote_uses_origin_hidden_refs_and_summary_and_keeps_oth
     assert_eq!(explicit.json()["refs"], "branches");
     assert_eq!(tracewise(&repo, &["share", "init", "--remote", &url, "--hidden", "--json"]).json()["refs"], "hidden");
 }
+
+#[test]
+fn share_init_works_with_no_configuration_and_a_push_follows() {
+    let d = tempfile::tempdir().unwrap();
+    let remote = d.path().join("project.git");
+    assert!(Command::new("git").args(["init", "-q", "--bare", remote.to_str().unwrap()]).status().unwrap().success());
+    let repo = Repo::uninitialised("");
+    // not `tracewise`: that helper forces the full profile, where sharing is already on
+    let run = |args: &[&str]| repo.with("human:me", args, None, &[]);
+    assert!(run(&["init"]).ok());
+    let off = run(&["share", "push"]);
+    assert!(!off.ok() && off.err.contains("tracewise share init"), "{}", off.err);
+
+    let url = format!("file://{}", remote.display());
+    let init = run(&["share", "init", "--remote", &url, "--hidden"]);
+    assert!(init.ok(), "{}", init.err);
+    repo.write("a.txt", "one\n");
+    assert!(run(&["scan"]).ok());
+    let push = run(&["share", "push"]);
+    assert!(push.ok(), "{}", push.err);
+    assert!(remote_refs(&remote).contains("refs/tracewise/device/"));
+}

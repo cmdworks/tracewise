@@ -55,6 +55,7 @@ impl Server {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn agent(&self) -> &str {
         &self.agent
     }

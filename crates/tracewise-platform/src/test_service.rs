@@ -22,3 +22,16 @@ fn test_sensor_plist_generation() {
     assert!(xml.contains("dev.tracewise.sensor"));
     assert!(xml.contains("--socket"));
 }
+
+#[test]
+fn a_big_log_is_emptied_in_place_so_the_program_writing_it_carries_on_there() {
+    use std::io::Write;
+    let home = tempfile::tempdir().unwrap();
+    let log = home.path().join("daemon.log");
+    let mut writer = std::fs::OpenOptions::new().create(true).append(true).open(&log).unwrap();
+    writer.write_all(&vec![b'x'; 10 * 1024 * 1024 + 1]).unwrap();
+    rotate_log(home.path());
+    writer.write_all(b"after\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "after\n");
+    assert_eq!(std::fs::metadata(home.path().join("daemon.log.1")).unwrap().len(), 10 * 1024 * 1024 + 1);
+}

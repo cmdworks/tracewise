@@ -170,7 +170,7 @@ fn follow(written: &mut Vec<(usize, usize)>, later: &Step) -> bool {
             if h.old_lines == 0 {
                 s < h.old_start && h.old_start <= e
             } else {
-                s <= h.old_start + h.old_lines - 1 && h.old_start <= e
+                s < h.old_start + h.old_lines && h.old_start <= e
             }
         })
     });
@@ -239,7 +239,7 @@ pub fn plan_from(steps: &[Step], n: usize, scope: Scope) -> Result<Vec<Action>, 
             }
         }
     }
-    picked.sort_by(|a, b| b.n.cmp(&a.n));
+    picked.sort_by_key(|s| std::cmp::Reverse(s.n));
     Ok(picked.into_iter().map(|s| Action::Undo(s.id.clone())).collect())
 }
 

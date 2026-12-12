@@ -22,6 +22,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **vscode:** the lines Tracewise has seen change are marked with a yellowish bar, and hovering one shows (the text at the end of the line is off by default; `tracewise.blame.inlineText` brings it back) who, when and why with links to show the change, add a reason or undo it. After a save, reason buttons (Same as last, Bug fix, Refactor, New feature, Type my own…) appear in the status bar and stay until you answer, click ×, or close the file (`tracewise.askWhySeconds` makes them go away by themselves); they never block the editor. A **Tracewise** view in the activity bar has the desktop app's Timeline, Needs a reason and Status.
 
 ### Fixed
+- **daemon:** `daemon.log` is rotated while the daemon runs, not only when it starts. `daemon stop` says so when the daemon did not stop, instead of reporting success and letting a second one start.
+- **capture:** a program that reuses the process id of a closed terminal is no longer mistaken for it.
+- **blame:** a change that was queued because the database was busy now gets its lines.
+- **shims:** `cp -t`, `mv -t`, `ln -t` and `--target-directory` name the right destination.
+- **editors:** a Zed extension reinstall that fails keeps the old extension.
+- **share:** `tracewise share init` works on a fresh project; before, every `share` command asked for `[profile] share = true` to be written by hand first.
+- **share:** two machines set up within about a second got the same device id, and the second could not push. New ids are random. A push that fails while preparing its batch no longer leaves an unsigned one behind, which made `doctor --rebuild` fail.
+- **cli:** `undo --steps` and `undo --to` no longer stop at a binary or oversize file; they leave it as it is, say so, and take back the other steps.
+- **vscode:** the extension's CI build failed on pnpm's check of install scripts.
+- **deps:** `serde_json` updated for three advisories.
+- **docs:** the desktop app page's link to the one-line install.
 - **history:** `git gc`, a rebase or an amend can no longer delete file versions the history needs: Tracewise now keeps its own copy of every version, also of ones already in the project's git objects. It takes about one compressed copy of the files more disk space. Versions recorded earlier that only git holds are copied over once, by the first history command or the daemon, as long as git still has them.
 - **setup:** `setup` and `uninstall` no longer drop every line after Tracewise's block in a shell file when the block's end line is missing.
 - **git:** the git wrapper found the command in `git -C dir checkout x` or `git -c k=v commit` by taking the first word without a dash, so the files such a command changed were recorded late and with no cause; it now uses the same command detection as the rest.

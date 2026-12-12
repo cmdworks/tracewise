@@ -110,7 +110,7 @@ fn read_text(blob_store: &BlobStore, missing: &std::collections::HashSet<String>
 }
 
 /// An unreadable version is content a batch never carried (secret, big, binary): no line map then. A failed write is an error.
-fn apply_imported_change_to_files(
+pub(crate) fn apply_imported_change_to_files(
     c: &Change,
     db: &mut Database,
     blob_store: &BlobStore,

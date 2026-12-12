@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{Actor, GitInfo, TimeRange};
+use crate::model::{Actor, FileRecord, GitInfo, TimeRange};
 
 fn chain_change(id: &str, path: &str) -> Change {
     Change {
@@ -92,7 +92,7 @@ fn writers_in_different_processes_keep_one_chain() {
 #[test]
 fn a_spooled_change_older_than_the_files_newest_record_does_not_set_the_file_back() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("tracewise.db")).unwrap();
+    let mut db = Database::open(&dir.path().join("tracewise.db")).unwrap();
     // a scan recorded version 2 at 10:00:02; a hook's spooled record of version 1 (10:00:01) arrives afterwards
     let mut newer = chain_change("N1", "f.txt");
     newer.time.start = "2026-10-23T10:00:02.000Z".into();
@@ -114,4 +114,23 @@ fn a_spooled_change_older_than_the_files_newest_record_does_not_set_the_file_bac
     assert!(db.get_change("O1").unwrap().is_some(), "the record itself is kept");
     assert_eq!(db.get_file("f.txt").unwrap().unwrap().blob, "v2");
     assert_eq!(db.get_file("g.txt").unwrap().unwrap().blob, "g1");
+}
+
+#[test]
+fn a_spooled_change_gets_its_lines_in_blame() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Database::open(&dir.path().join("tracewise.db")).unwrap();
+    let blobs = crate::blob::BlobStore::new(dir.path());
+    let (v1, v2) = (blobs.store(b"one\n").unwrap(), blobs.store(b"one\ntwo\n").unwrap());
+    db.set_file(&FileRecord { path: "f.txt".into(), blob: v1, size: 0, mtime_ns: 0 }).unwrap();
+    let mut map = crate::linemap::LineMap::new();
+    map.push_run(1, 1);
+    db.set_file_line_map("f.txt", &map, &[(1, "FIRST")]).unwrap();
+    let mut spooled = chain_change("S1", "f.txt");
+    spooled.after = Some(v2);
+    std::fs::create_dir_all(dir.path().join("spool")).unwrap();
+    std::fs::write(dir.path().join("spool/S1.json"), serde_json::to_string(&spooled).unwrap()).unwrap();
+
+    assert_eq!(db.import_spool(dir.path()).unwrap(), 1);
+    assert_eq!(db.get_file_lines("f.txt").unwrap(), vec![(1, "FIRST".to_string()), (2, "S1".to_string())]);
 }

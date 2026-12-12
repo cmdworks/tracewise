@@ -3,8 +3,9 @@ use super::*;
 
 pub(crate) fn run(json: bool, repo_paths: &RepoPaths, command: Commands) {
     let profile = tracewise_core::profile::ProfileConfig::from_root(&repo_paths.work_tree);
-    if !profile.share {
-        eprintln!("tracewise: share profile is not enabled; add '[profile] share = true' to .tracewiseconfig to enable");
+    // `share init` is how sharing gets switched on
+    if !profile.share && !matches!(command, Commands::Share { action: ShareAction::Init { .. } }) {
+        eprintln!("tracewise: sharing is not set up here; run `tracewise share init`");
         process::exit(1);
     }
 

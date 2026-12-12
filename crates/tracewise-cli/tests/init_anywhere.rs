@@ -197,7 +197,7 @@ fn post_write(dir: &Path, home: &Path, file: &str) {
 }
 
 fn changes_of(home: &Path, id: &str) -> Vec<String> {
-    let db = tracewise_core::db::Database::open(&home.join("projects").join(id).join("tracewise.db")).unwrap();
+    let mut db = tracewise_core::db::Database::open(&home.join("projects").join(id).join("tracewise.db")).unwrap();
     let _ = db.import_spool(&home.join("projects").join(id));
     db.list_changes(None, None).unwrap().into_iter().map(|c| c.path).collect()
 }

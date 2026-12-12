@@ -32,7 +32,7 @@ A profile switches groups of features on. `core` is the default.
 | `coordination` | [locks](how-it-works.md#7-locks), the grace period after your saves, notices to agents about others' changes |
 | `policy` | protected files, the commit check (no commit while agent changes lack a reason), and refusals when an agent tries to pose as a person |
 | `strict` | the optional sensor that names the exact process behind every write (needs `sudo` and Full Disk Access) |
-| `share` | [sharing](sharing.md) through a git remote |
+| `share` | [sharing](sharing.md) through a git remote (`tracewise share init` switches it on for the project) |
 
 ```toml
 [profile]

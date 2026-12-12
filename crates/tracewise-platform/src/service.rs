@@ -36,6 +36,25 @@ pub fn check_service_management_supported() -> Result<()> {
     crate::macos_only("service_management")
 }
 
+/// Keeps `daemon.log` from growing without end: over 10 MB it is copied to `daemon.log.1` (older copies shift up, three are
+/// kept) and emptied in place, because a running daemon holds the file open and would go on writing to a renamed one (J10).
+pub fn rotate_log(tracewise_home: &Path) {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock();
+    let log = tracewise_home.join("daemon.log");
+    if std::fs::metadata(&log).map(|m| m.len()).unwrap_or(0) <= 10 * 1024 * 1024 {
+        return;
+    }
+    let numbered = |n: u32| tracewise_home.join(format!("daemon.log.{n}"));
+    let _ = std::fs::remove_file(numbered(3));
+    for n in (1..3).rev() {
+        let _ = std::fs::rename(numbered(n), numbered(n + 1));
+    }
+    // a copy that failed (a full disk) must not stop the emptying: that is what frees the space
+    let _ = std::fs::copy(&log, numbered(1));
+    let _ = std::fs::OpenOptions::new().write(true).truncate(true).open(&log);
+}
+
 /// Generate LaunchAgent plist for the Tracewise daemon.
 /// Criterion P09: KeepAlive true, LegacyTimers true, LowPriorityIO true,
 /// never ProcessType Background, and valid log paths.

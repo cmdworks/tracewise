@@ -72,10 +72,24 @@ pub fn get_device_id() -> String {
         }
     }
 
-    let dev_id = format!("dev-{}", &ulid::Ulid::new().to_string().to_lowercase()[..8]);
+    let dev_id = new_device_id();
     let _ = tracewise_platform::private::create_dir_all(&tracewise_home);
     let _ = tracewise_platform::private::write(&dev_file, dev_id.as_bytes());
     dev_id
+}
+
+/// The random end of a ULID: its start is only the time, and two machines set up in the same second must not share an id.
+fn new_device_id() -> String {
+    format!("dev-{}", &ulid::Ulid::new().to_string().to_lowercase()[18..])
+}
+
+#[cfg(test)]
+mod device_id_tests {
+    #[test]
+    fn ids_made_in_the_same_instant_differ() {
+        let ids: std::collections::HashSet<String> = (0..100).map(|_| super::new_device_id()).collect();
+        assert_eq!(ids.len(), 100);
+    }
 }
 
 /// Records baseline changes for all unrecorded non-ignored files in `work_tree`.

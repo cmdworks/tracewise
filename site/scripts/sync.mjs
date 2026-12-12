@@ -15,7 +15,8 @@ const outDocs = join(site, "src/content/docs/docs");
 function fixLinks(text) {
   return text.replace(/\]\((?!https?:|#|mailto:)([^)\s]+)\)/g, (_m, target) => {
     const clean = target.replace(/^(\.\.\/|\.\/)+/, "");
-    if (/^README\.md(#|$)/.test(clean)) return `](${BASE}/install/${clean.slice("README.md".length)})`;
+    // the README's Install section is the install page, where the one-line install has its own heading
+    if (/^README\.md(#|$)/.test(clean)) return `](${BASE}/install/${clean.slice("README.md".length).replace("#install", "#one-command-recommended")})`;
     if (/^(docs\/)?[\w-]+\.md(#|$)/.test(clean) && !/^(ui|editors)\//.test(clean)) {
       const name = clean.replace(/^docs\//, "").replace(/\.md.*/, "");
       const hash = clean.includes("#") ? clean.slice(clean.indexOf("#")) : "";
