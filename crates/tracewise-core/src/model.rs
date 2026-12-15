@@ -319,12 +319,12 @@ pub struct LockRecord {
 pub fn validate_why(why: &str) -> Result<(), &'static str> {
     let trimmed = why.trim();
     if trimmed.len() < 12 {
-        return Err("reason too short or generic");
+        return Err("a reason needs 12 or more characters and more than a word like \"fix\"; say what and why, for example \"handle empty input without panicking\"");
     }
     let clean: String = trimmed.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let generic = ["fix", "update", "wip", "changes", "test", "edit", "misc", "stuff", "todo"];
     if generic.contains(&clean.as_str()) {
-        return Err("reason too short or generic");
+        return Err("a reason needs 12 or more characters and more than a word like \"fix\"; say what and why, for example \"handle empty input without panicking\"");
     }
     Ok(())
 }

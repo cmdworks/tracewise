@@ -380,7 +380,11 @@ pub(crate) fn run_blame(json: bool, repo_paths: &RepoPaths, path: String, at: Op
         let content = match fs::read(&file_path).map(|b| String::from_utf8_lossy(&b).into_owned()) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("tracewise: cannot read file: {e}");
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    eprintln!("tracewise: {path} does not exist here (blame reads the file as it is now; `blame {path} --at <change id>` shows an earlier version)");
+                } else {
+                    eprintln!("tracewise: cannot read {path}: {e}");
+                }
                 process::exit(1);
             }
         };

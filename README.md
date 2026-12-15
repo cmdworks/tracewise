@@ -164,7 +164,7 @@ cargo build --release
 
 ```bash
 cd your-project
-tracewise init                      # start recording this folder (a git repository is not required)
+tracewise init                      # start recording this folder (optional in a git repository: `tracewise log` does it on first use)
 tracewise agent install claude      # optional: hooks for an agent (claude, codex, cursor, gemini, antigravity)
 
 # ...work as usual; edit files, let agents edit files...

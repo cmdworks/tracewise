@@ -283,7 +283,7 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/test/",
+    "test": "node --test \"src/test/*.test.ts\"",
     "fixtures": "sh scripts/refresh-fixtures.sh",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "package": "vsce package --no-dependencies"
