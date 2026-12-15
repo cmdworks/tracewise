@@ -315,16 +315,10 @@ pub struct LockRecord {
     pub intent: Option<String>,
 }
 
-/// Validates that a why string satisfies the quality floor.
+/// A reason can be short ("fix", "wip"): only an empty one is refused, because it would say nothing at all.
 pub fn validate_why(why: &str) -> Result<(), &'static str> {
-    let trimmed = why.trim();
-    if trimmed.len() < 12 {
-        return Err("a reason needs 12 or more characters and more than a word like \"fix\"; say what and why, for example \"handle empty input without panicking\"");
-    }
-    let clean: String = trimmed.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
-    let generic = ["fix", "update", "wip", "changes", "test", "edit", "misc", "stuff", "todo"];
-    if generic.contains(&clean.as_str()) {
-        return Err("a reason needs 12 or more characters and more than a word like \"fix\"; say what and why, for example \"handle empty input without panicking\"");
+    if why.trim().is_empty() {
+        return Err("a reason cannot be empty");
     }
     Ok(())
 }

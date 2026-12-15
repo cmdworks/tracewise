@@ -210,11 +210,12 @@ fn log_shows_a_run_of_old_minor_edits_as_one_line_and_unfold_shows_each() {
 }
 
 #[test]
-fn a_short_label_is_accepted_only_with_the_label_flag() {
+fn a_short_reason_is_saved_with_or_without_the_label_flag() {
     let repo = Repo::new("");
     repo.write("a.txt", "one\n");
     let id = changes_of(&record(&repo, &["a.txt"])).remove(0);
-    assert!(!repo.me(&["note", &id, "Bug fix"]).ok(), "a typed reason must be long enough");
+    assert!(repo.me(&["note", &id, "Bug fix"]).ok(), "a short reason is saved");
+    assert!(!repo.me(&["note", &id, "  "]).ok(), "an empty one is not");
     assert!(repo.me(&["note", &id, "Bug fix", "--label"]).ok(), "a label from a list may be short");
     assert!(repo.me(&["why", "a.txt:1"]).out.contains("Bug fix"));
 }

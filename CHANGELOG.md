@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 First public beta of the restarted repository: everything below, plus the desktop app with its menu bar and the Zed and VS Code extensions.
 
 ### Changed
+- **cli:** a reason can be as short as you like (`fix`, `wip`); only an empty one is refused. Before, anything under 12 characters or a bare word such as `fix` was rejected with "reason too short or generic".
 - **cli:** fewer commands, one way to do each job (alpha: the old names are gone, not kept as aliases):
   - `redo` → `undo --redo`; `ps` and `background` → `jobs [--stop <id>]`; `prune` → `ignore --prune`; `file` → `status <path>`; `report` → `log --md`; `intent add|list` → `note --before … --why …` and `note --list`
   - `verify`, `gc`, `rebuild`, `adopt-copy` → `doctor --verify`, `--gc`, `--rebuild`, `--adopt-copy`; `push`, `fetch` → `share push`, `share fetch`

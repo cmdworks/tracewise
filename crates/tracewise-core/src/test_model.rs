@@ -44,10 +44,12 @@ fn test_actor_parse() {
 
 #[test]
 fn test_validate_why() {
-    assert!(validate_why("fix").is_err());
-    assert!(validate_why("Update.").is_err());
-    assert!(validate_why("wip").is_err());
-    assert!(validate_why("short one").is_err());
+    assert!(validate_why("").is_err());
+    assert!(validate_why("   ").is_err());
+    assert!(validate_why("fix").is_ok());
+    assert!(validate_why("Update.").is_ok());
+    assert!(validate_why("wip").is_ok());
+    assert!(validate_why("short one").is_ok());
     assert!(validate_why("add input validation to the signup form").is_ok());
 }
 

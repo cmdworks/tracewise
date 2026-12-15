@@ -15,16 +15,15 @@ fn test_fast_shell_tracewise_why() {
     let orig_dir = std::env::current_dir().unwrap();
     std::env::set_current_dir(repo_dir).unwrap();
 
-    // Invalid TRACEWISE_WHY: quality floor fails, no intent inserted
-    std::env::set_var("TRACEWISE_WHY", "fix");
+    // An empty TRACEWISE_WHY says nothing: no intent
+    std::env::set_var("TRACEWISE_WHY", "  ");
     let _ = fast_shell_begin(99991, vec!["echo".into(), "test".into(), ">".into(), "foo.txt".into()]);
     let db = Database::open(&db_path).unwrap();
-    let intents = db.list_intents(None).unwrap();
-    assert!(intents.is_empty(), "generic TRACEWISE_WHY should not create intent");
+    assert!(db.list_intents(None).unwrap().is_empty(), "an empty TRACEWISE_WHY should not create intent");
     drop(db);
 
-    // Valid TRACEWISE_WHY: quality floor passes, intent inserted
-    let valid_reason = "add comprehensive logging to the auth service";
+    // A reason of any length is saved, short ones too
+    let valid_reason = "fix";
     std::env::set_var("TRACEWISE_WHY", valid_reason);
     let _ = fast_shell_begin(99992, vec!["echo".into(), "test".into(), ">".into(), "foo.txt".into()]);
     let db = Database::open(&db_path).unwrap();
