@@ -369,7 +369,7 @@ pub enum Commands {
         #[arg(help = "The file path to restore")]
         path: String,
         #[arg(short = 't', long, help = "Change ID or timestamp")]
-        at: String,
+        at: Option<String>,
     },
     /// Add patterns to .tracewiseignore so Tracewise stops recording them; with --prune also remove the history of ignored (or chosen) paths
     #[command(

@@ -124,6 +124,13 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
         println!("{}", serde_json::to_string(&rows).unwrap_or_default());
         return;
     }
+    if changes.is_empty() {
+        println!(
+            "{}",
+            if filter.narrows() || path.is_some() { "no changes match (try without the filter)" } else { "no changes recorded yet" }
+        );
+        return;
+    }
     // runs of old minor edits (an automatic reason, no person's words) are one line; every row stays in the history
     let folds = if filter.unfold || filter.group { Vec::new() } else { minor_runs(db.as_ref(), &changes, &filter.fold_after) };
     let hidden: HashSet<usize> = folds.iter().flat_map(|r| r.iter().skip(1).copied()).collect();

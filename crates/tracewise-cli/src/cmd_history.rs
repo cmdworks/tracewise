@@ -133,7 +133,15 @@ pub(crate) fn run(json: bool, repo_paths: &RepoPaths, command: Commands) {
             util::require_valid_since(since.as_deref());
             run_undo(json, repo_paths, id, revert::Target::new(actor, intent, session).with_command(command), since, dry_run, strict)
         }
-        Commands::Restore { path, at } => run_restore(json, repo_paths, rel(repo_paths, &path), at),
+        Commands::Restore { path, at } => {
+            let Some(at) = at else {
+                eprintln!(
+                    "tracewise: restore needs a version: `tracewise restore {path} --at <change id>` (ids are in `tracewise log {path}`)"
+                );
+                process::exit(2);
+            };
+            run_restore(json, repo_paths, rel(repo_paths, &path), at)
+        }
         _ => unreachable!("dispatched to the wrong group"),
     }
 }

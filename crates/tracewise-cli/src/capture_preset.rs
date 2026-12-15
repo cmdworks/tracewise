@@ -290,7 +290,11 @@ pub(crate) fn print_status(env: &Env, presets: &[Preset], warnings: &[String], j
             paint(
                 DIM,
                 if s.mode == tracewise_core::capture::CaptureMode::Full {
-                    "capture.mode: the watcher records everything"
+                    if s.watcher_running {
+                        "capture.mode: the watcher records everything"
+                    } else {
+                        "capture.mode: full, but the watcher is off, so nothing is watched until `tracewise daemon start`"
+                    }
                 } else {
                     "capture.mode: no watcher; a quick scan finds other edits"
                 }
