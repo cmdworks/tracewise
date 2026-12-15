@@ -57,12 +57,22 @@ pub(crate) fn run_init(json: bool, repo_paths: &RepoPaths, info: &crate::project
         }
         println!("{}", doc);
     } else {
-        println!("Initialized tracewise in {} ({} baseline files)", data_dir.display(), files.len());
+        println!(
+            "Now recording this project: {} file{} noted as they are today. Its history is kept in {}",
+            files.len(),
+            if files.len() == 1 { "" } else { "s" },
+            data_dir.display()
+        );
         for f in &agent_files {
             println!("Wrote {f}");
         }
         if selection.connect.is_empty() {
-            println!("No agent connected here ({source}: {}).", choice.describe());
+            // `source` and the choice only matter to someone who set them
+            if source == "default" {
+                println!("No coding agent is connected here; `tracewise agent install claude` (or codex, cursor, gemini) connects one.");
+            } else {
+                println!("No agent connected here ({source}: {}).", choice.describe());
+            }
         } else {
             println!("Agents connected here: {}", selection.connect.join(", "));
         }

@@ -56,10 +56,20 @@ fn note_last(db: &Database, json: bool, why_text: String) {
                     && c.actor.name == actor.name
                     && (actor.session.is_none() || c.actor.session.is_none() || c.actor.session == actor.session)
             } else {
-                c.actor.kind == "human" && (c.actor.name == actor.name || c.actor.name.is_none() || actor.name.is_none())
+                c.actor.kind == actor.kind && (c.actor.name == actor.name || c.actor.name.is_none() || actor.name.is_none())
             }
         })
         .collect();
+
+    // a person at a terminal sees how far one sentence is about to reach before it does
+    if !json && matching.len() > 50 && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        let files: std::collections::HashSet<&str> = matching.iter().map(|c| c.path.as_str()).collect();
+        let prompt = format!("This reason goes on {} changes in {} files.", matching.len(), files.len());
+        if !crate::ui::confirm(&format!("{prompt} Continue?")) {
+            println!("Nothing noted. `tracewise pending` lists them; `tracewise note <id> \"why\"` explains one.");
+            return;
+        }
+    }
 
     let now_dt = tracewise_core::clock::now();
     let created = now_dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);

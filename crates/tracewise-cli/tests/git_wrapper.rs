@@ -14,6 +14,8 @@ fn checkout_through_dash_c_is_recorded_like_a_plain_checkout() {
     repo.write("a.txt", "one\n");
     plain_git(&repo, &["add", "-A"]);
     plain_git(&repo, &["commit", "-q", "-m", "one"]);
+    // git's default branch name differs between machines
+    plain_git(&repo, &["branch", "-M", "main"]);
     plain_git(&repo, &["checkout", "-q", "-b", "other"]);
     repo.write("a.txt", "two\n");
     assert!(repo.with("human:me", &["scan"], None, &[]).ok());

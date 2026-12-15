@@ -269,6 +269,9 @@ pub fn run_setup(
     let interactive = std::io::stdin().is_terminal() && !json;
     let (presets, _warnings) = crate::capture_preset::load(&env.root.join("presets.toml"));
     let chosen: Option<&crate::capture_preset::Preset> = match preset {
+        // only when asked for: a plain `setup` makes no one answer questions
+        Some("ask") if interactive => Some(&presets[ask_preset(&env, &presets)]),
+        Some("ask") | None => None,
         Some(name) => match presets.iter().find(|p| p.name == name) {
             Some(p) => Some(p),
             None => {
@@ -279,9 +282,6 @@ pub fn run_setup(
                 process::exit(2);
             }
         },
-        // no preset and no `--capture` given: in a terminal, ask once
-        None if capture == "ask" && interactive => Some(&presets[ask_preset(&env, &presets)]),
-        None => None,
     };
     let mut opts = SetupOptions {
         login,

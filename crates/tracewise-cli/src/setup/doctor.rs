@@ -168,11 +168,15 @@ fn check_fish(env: &Env, out: &mut Vec<Check>) {
 
 fn check_path_and_daemon(env: &Env, path_var: &str, out: &mut Vec<Check>) {
     let bin = env.bin();
-    out.push(check(
-        first_on_path(path_var, "git").is_some_and(|p| p.starts_with(&bin)),
-        "this shell finds the Tracewise git wrapper first",
-        "open a new terminal (or `source ~/.zshrc`) after `tracewise setup`",
-    ));
+    // only this terminal: the files that every new one reads are checked above, so a terminal opened before `setup` is not a failure
+    if first_on_path(path_var, "git").is_some_and(|p| p.starts_with(&bin)) {
+        out.push(check(true, "this shell finds the Tracewise git wrapper first", ""));
+    } else {
+        out.push(warn(
+            "this terminal was opened before setup, so it does not use the Tracewise git wrapper yet",
+            "open a new terminal (or `source ~/.zshrc`)",
+        ));
+    }
     if let Some(t) = first_on_path(path_var, "tracewise") {
         if !t.starts_with(&bin) {
             out.push(warn(

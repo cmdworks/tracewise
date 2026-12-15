@@ -204,7 +204,7 @@ pub enum Commands {
     /// Install Tracewise for this user: programs, shims, git wrapper, one block in ~/.zshrc (no sudo)
     #[command(after_help = "Examples:\n  tracewise setup\n  tracewise setup --login yes --profile core")]
     Setup {
-        #[arg(long, value_parser = ["yes", "no", "ask"], default_value = "ask", help = "Start the daemon at login")]
+        #[arg(long, value_parser = ["yes", "no", "ask"], default_value = "yes", help = "Start the daemon at login")]
         login: String,
         #[arg(long = "no-start", help = "Do not start the daemon now")]
         no_start: bool,
@@ -225,7 +225,7 @@ pub enum Commands {
         capture: String,
         #[arg(
             long,
-            help = "A capture preset (agents, balanced, full, or one of yours; see `tracewise capture list`): chosen from a menu when left out in a terminal"
+            help = "A capture preset (agents, balanced, full, or one of yours; see `tracewise capture list`): left out: the recommended one, with no questions; `ask` shows a menu"
         )]
         preset: Option<String>,
         #[arg(long = "no-editors", help = "Do not install the VS Code and Zed extensions it finds")]

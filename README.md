@@ -115,7 +115,7 @@ The desktop app needs the command line (it offers to install it on first start);
 
 Details for each: [editors](docs/editors.md).
 
-**One line** — downloads the newest release, checks it, then runs `tracewise setup`, which asks how much to watch (agents, balanced or full) and sets everything up; no `sudo`:
+**One line** — downloads the newest release, checks it, then runs `tracewise setup`, which sets everything up with the recommended defaults and asks nothing (`--preset ask` for a menu); no `sudo`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cmdworks/tracewise/main/scripts/install.sh | sh

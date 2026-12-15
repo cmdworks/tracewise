@@ -380,7 +380,7 @@ fn init_json_has_the_recovery_secret_and_id_only_the_first_time() {
 fn the_recovery_secret_is_printed_before_the_baseline() {
     let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let out = tw(dir.path(), home.path(), &["init"]).out;
-    let (secret, done) = (out.find("twrecover1:").unwrap(), out.find("Initialized").unwrap());
+    let (secret, done) = (out.find("twrecover1:").unwrap(), out.find("Now recording").unwrap());
     assert!(secret < done, "{out}");
 }
 
@@ -445,4 +445,54 @@ fn adopt_copy_of_a_v1_copy_that_has_not_moved_yet() {
     assert!(tracewise_git::read_marker(&a).is_none());
     let status = tw(&b, home.path(), &["status"]);
     assert!(!status.err.contains("copy"), "{}", status.err);
+}
+
+fn git_folder() -> (tempfile::TempDir, tempfile::TempDir) {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    assert!(Command::new("git").arg("init").arg("-q").current_dir(dir.path()).status().unwrap().success());
+    std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+    (dir, home)
+}
+
+#[test]
+fn the_first_reading_command_starts_the_project_and_a_destructive_one_does_not() {
+    let (dir, home) = git_folder();
+    let undo = tw(dir.path(), home.path(), &["undo"]);
+    assert_eq!(undo.code, 1, "{}{}", undo.out, undo.err);
+    assert!(undo.err.contains("no history yet"), "{}", undo.err);
+    assert!(tracewise_git::read_marker(dir.path()).is_none(), "undo started nothing");
+
+    let log = tw(dir.path(), home.path(), &["log"]);
+    assert!(log.ok() && log.err.contains("starting it now"), "{}{}", log.out, log.err);
+    assert!(log.out.contains("a.txt") || log.out.contains("baseline"), "the command itself ran afterwards: {}", log.out);
+    assert!(tracewise_git::read_marker(dir.path()).is_some());
+    // already started: the notice is not repeated
+    assert!(!tw(dir.path(), home.path(), &["log"]).err.contains("starting it now"));
+    // a script asking for JSON gets a plain error, never an init
+    let (dir2, home2) = git_folder();
+    assert!(!tw(dir2.path(), home2.path(), &["log", "--json"]).ok());
+    assert!(tracewise_git::read_marker(dir2.path()).is_none());
+}
+
+#[test]
+fn a_mistyped_command_names_the_one_meant_and_bare_tracewise_helps() {
+    let (dir, home) = git_folder();
+    let typo = tw(dir.path(), home.path(), &["lgo"]);
+    assert_eq!(typo.code, 2);
+    assert!(typo.err.contains("did you mean `log`"), "{}", typo.err);
+    let bare = tw(dir.path(), home.path(), &[]);
+    assert!(bare.ok() && bare.out.contains("New here?") && bare.out.contains("Read history"), "{}{}", bare.out, bare.err);
+    // and outside any project it is help too, not an error
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert!(tw(elsewhere.path(), home.path(), &[]).ok());
+}
+
+#[test]
+fn connecting_an_agent_after_init_leaves_nothing_pending() {
+    let (dir, home) = git_folder();
+    assert!(tw(dir.path(), home.path(), &["init", "--agents", "none"]).ok());
+    let install = tw(dir.path(), home.path(), &["agent", "install", "claude"]);
+    assert!(install.ok(), "{}{}", install.out, install.err);
+    let pending = tw(dir.path(), home.path(), &["pending"]);
+    assert!(pending.out.trim().is_empty(), "the files it wrote are explained: {}", pending.out);
 }

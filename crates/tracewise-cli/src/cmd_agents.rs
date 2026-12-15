@@ -368,6 +368,7 @@ pub fn handle_agent_install(
         crate::self_heal::set_wanted(repo_paths, name, false);
     }
 
+    record_connection(repo_paths, name);
     if json {
         let res = AgentInstallResult { agent: name.to_string(), files: written_files };
         println!("{}", serde_json::to_string(&res)?);
@@ -379,6 +380,28 @@ pub fn handle_agent_install(
     }
 
     Ok(())
+}
+
+/// The files `agent install` wrote are recorded now, as Tracewise's own work with its reason, so they do not show up later as
+/// somebody's unexplained changes. Nothing happens in a project that has no history yet: `init` records them in its baseline.
+fn record_connection(repo_paths: &RepoPaths, name: &str) {
+    if !repo_paths.data_dir().join("tracewise.db").is_file() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let run = |args: &[&str]| {
+        let _ = std::process::Command::new(&exe)
+            .arg("-C")
+            .arg(&repo_paths.work_tree)
+            .args(args)
+            .env("TRACEWISE_ACTOR", "tool:tracewise")
+            .env("TRACEWISE_NO_AUTO_INIT", "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    };
+    run(&["scan"]);
+    run(&["note", "--last", &format!("connected {name} to Tracewise (hooks, rules and skill)")]);
 }
 
 /// Removes Tracewise's own hook entries, deny rules and Claude skill under `base`; every other key and hook stays, and no file is deleted.

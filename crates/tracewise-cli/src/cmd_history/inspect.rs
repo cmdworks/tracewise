@@ -158,7 +158,7 @@ pub(crate) fn run_log(json: bool, repo_paths: &RepoPaths, path: Option<String>, 
         println!(
             "{} {} {:<8} {} {}{}{}{}{}",
             c.id,
-            c.time.start,
+            crate::ui::when(&c.time.start),
             c.op,
             c.path,
             actor_label_via(&c.actor, &c.confidence, &c.source),

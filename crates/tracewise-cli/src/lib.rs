@@ -109,6 +109,10 @@ fn handle_early_commands(cli: &Cli) -> bool {
                 ConfigAction::Set { key, value, global } => cmd_config::set(cli.json, key, value, *global, project),
             }
         }
+        None => {
+            let _ = cli::command().print_help();
+            println!("\nNew here? Run `tracewise log` inside a project: it starts recording that project by itself.");
+        }
         Some(Commands::Init { agents }) => init_anywhere(cli.json, cli.directory.as_deref(), agents.as_deref()),
         Some(Commands::Proc { action }) => handle_proc_action(cli.json, action),
         _ => return false,
@@ -361,9 +365,35 @@ fn needs_history(command: &Commands) -> bool {
     )
 }
 
+/// Commands that only read or explain: with no history yet, starting it is what the person wants. Commands that take
+/// something back or delete stay out: they never start a project as a side effect.
+fn starts_the_project(command: &Commands) -> bool {
+    matches!(
+        command,
+        Commands::Log { .. }
+            | Commands::Show { .. }
+            | Commands::Blame { .. }
+            | Commands::Why { .. }
+            | Commands::Diff { .. }
+            | Commands::Pending
+            | Commands::Note { .. }
+    )
+}
+
 fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) {
-    if needs_history(&command) && !repo_paths.data_dir().join("tracewise.db").is_file() {
-        eprintln!("tracewise: this repository has no Tracewise history yet; run `tracewise init` first");
+    let no_history = !repo_paths.data_dir().join("tracewise.db").is_file();
+    if no_history && !json && starts_the_project(&command) && std::env::var_os("TRACEWISE_NO_AUTO_INIT").is_none() {
+        eprintln!("tracewise: this project has no history yet; starting it now (the same as `tracewise init`)");
+        init_anywhere(false, None, None);
+        // the project's folders were just made: run the command again, from the start
+        let status = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "tracewise".into()))
+            .args(std::env::args_os().skip(1))
+            .env("TRACEWISE_NO_AUTO_INIT", "1")
+            .status();
+        process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
+    }
+    if needs_history(&command) && no_history {
+        eprintln!("tracewise: this project has no history yet; run `tracewise init` first");
         process::exit(1);
     }
     if reads_history(&command) {
@@ -579,5 +609,55 @@ mod tests;
 
 fn parse_cli() -> Cli {
     use clap::FromArgMatches;
-    Cli::from_arg_matches(&cli::command().get_matches()).unwrap_or_else(|e| e.exit())
+    let matches = cli::command().try_get_matches().unwrap_or_else(|e| {
+        if e.kind() == clap::error::ErrorKind::InvalidSubcommand {
+            if let Some(word) = std::env::args().skip(1).find(|a| !a.starts_with('-')) {
+                if let Some(near) = nearest_command(&word) {
+                    eprintln!("tracewise: no command `{word}`; did you mean `{near}`?  (`tracewise --help` lists them all)");
+                    process::exit(2);
+                }
+            }
+        }
+        e.exit()
+    });
+    Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit())
+}
+
+/// The command a mistyped word most likely meant: one or two keystrokes away (a swapped pair counts as one).
+fn nearest_command(word: &str) -> Option<String> {
+    let distance = |a: &[char], b: &[char]| {
+        let mut d: Vec<Vec<usize>> = (0..=a.len())
+            .map(|i| {
+                (0..=b.len())
+                    .map(|j| {
+                        if i == 0 {
+                            j
+                        } else if j == 0 {
+                            i
+                        } else {
+                            0
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        for i in 1..=a.len() {
+            for j in 1..=b.len() {
+                let cost = usize::from(a[i - 1] != b[j - 1]);
+                d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        d[a.len()][b.len()]
+    };
+    let typed: Vec<char> = word.chars().collect();
+    let command = cli::command();
+    let best = command
+        .get_subcommands()
+        .filter(|c| !c.is_hide_set())
+        .map(|c| (distance(&typed, &c.get_name().chars().collect::<Vec<_>>()), c.get_name().to_string()))
+        .min()?;
+    (best.0 <= if typed.len() <= 3 { 1 } else { 2 }).then_some(best.1)
 }

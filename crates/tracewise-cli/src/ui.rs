@@ -318,3 +318,40 @@ mod tests {
         );
     }
 }
+
+/// A time as a person says it ("5m ago"), when the answer goes to a terminal; piped output keeps the exact timestamp, which
+/// scripts and `--json` readers rely on.
+pub fn when(timestamp: &str) -> String {
+    if !std::io::stdout().is_terminal() {
+        return timestamp.to_string();
+    }
+    ago_text(timestamp, tracewise_core::clock::now())
+}
+
+fn ago_text(timestamp: &str, now: chrono::DateTime<chrono::Utc>) -> String {
+    let Ok(t) = chrono::DateTime::parse_from_rfc3339(timestamp) else { return timestamp.to_string() };
+    let secs = now.signed_duration_since(t).num_seconds();
+    match secs {
+        i64::MIN..=-1 => timestamp.to_string(),
+        0..=59 => "just now".to_string(),
+        60..=3599 => format!("{}m ago", secs / 60),
+        3600..=86399 => format!("{}h ago", secs / 3600),
+        86400..=604799 => format!("{}d ago", secs / 86400),
+        _ => t.format("%Y-%m-%d").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod when_tests {
+    #[test]
+    fn a_time_is_said_the_way_a_person_says_it() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-15T12:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        let say = |t: &str| super::ago_text(t, now);
+        assert_eq!(say("2026-12-15T11:59:50Z"), "just now");
+        assert_eq!(say("2026-12-15T11:55:00Z"), "5m ago");
+        assert_eq!(say("2026-12-15T09:00:00Z"), "3h ago");
+        assert_eq!(say("2026-12-13T12:00:00Z"), "2d ago");
+        assert_eq!(say("2026-11-01T12:00:00Z"), "2026-11-01");
+        assert_eq!(say("not a time"), "not a time");
+    }
+}

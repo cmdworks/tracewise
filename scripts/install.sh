@@ -15,7 +15,7 @@ ARCHIVE=""
 SHELL_RC=1
 FISH=0
 AGENTS=""
-LOGIN="ask"
+LOGIN="yes"
 PROFILE="core"
 PRESET=""
 START=1
@@ -34,8 +34,8 @@ Usage: install.sh [options]
   --no-shell             leave shell files alone: no PATH and no terminal hook (zsh, bash, fish)
   --agents <list>        hooks for coding agents in the git repository you run this from:
                          claude, codex, cursor, gemini, antigravity (comma separated)
-  --preset <name>        how much to watch: agents, balanced or full (default: asked in a terminal)
-  --login <yes|no|ask>   start the watcher at login (default: ask; no when there is no terminal to ask)
+  --preset <name>        how much to watch: agents, balanced, full, or ask for a menu (default: the recommended one, no questions)
+  --login <yes|no|ask>   start the watcher at login (default: yes)
   --no-start             do not start the watcher now
   --profile <core|full>  default profile (default: core)
   --strict               also install the strict sensor (asks for sudo)
