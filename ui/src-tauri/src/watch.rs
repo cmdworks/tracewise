@@ -97,7 +97,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tracewise-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (watcher, signals) = Watcher::new();
-        watcher.ensure(&[dir.clone()]);
+        watcher.ensure(std::slice::from_ref(&dir));
         // give the system a moment to start reporting
         std::thread::sleep(Duration::from_millis(300));
         std::fs::write(dir.join("noise.log"), "x").unwrap();

@@ -11,7 +11,7 @@
     formatEventRelativeTime,
     flattenTimelineWithHeaders,
     headerAt,
-    opLetter,
+    opWord,
     type TimelineListItem,
   } from "$lib/timeline-view";
 
@@ -135,6 +135,14 @@
     </div>
   </div>
 
+  {#if app.currentRepo && app.status && app.status.daemon !== "running"}
+    <div class="watch-banner text-12" role="status">
+      <Icon name="alert" size={13} />
+      <span>The watcher is off: only agent hooks and wrapped commands record now. Other edits are found at the next scan.</span>
+      <button type="button" class="watch-start" disabled={app.busy !== null} onclick={() => fx.maintain("Start daemon", ["capture", "daemon", "start"])}>Start watcher</button>
+    </div>
+  {/if}
+
   <div class="timeline-split-layout">
     <div class="timeline-list-pane">
       {#if app.newChangesPillCount > 0}
@@ -162,7 +170,9 @@
         <div class="empty-state text-13 text-muted">Loading changes…</div>
       {:else if app.filteredChanges.length === 0}
         <div class="empty-state text-13 text-muted">
-          {#if app.loadProblem.timeline}
+          {#if !app.currentRepo}
+            <p>No project yet. Run <code>tracewise init</code> in a project folder, then choose it at the top.</p>
+          {:else if app.loadProblem.timeline}
             <p>Could not load changes.</p>
           {:else if filtersOn}
             <p>No changes match.</p>
@@ -211,7 +221,7 @@
                   <span class="actor-name truncate">{act.name}</span>
                   {#if viaEditor(c.source) && c.actor?.kind === "human"}<span class="via text-muted">via {viaEditor(c.source)}</span>{/if}
                 </span>
-                <span class="col-op font-mono text-12" title={c.step ? `${c.op}, step ${c.step}` : c.op}>{opLetter(c.op)}</span>
+                <span class="col-op font-mono text-12" title={c.step ? `${c.op}, step ${c.step}` : c.op}>{opWord(c.op)}</span>
                 <span class="col-path font-mono text-12 truncate" title={isBaseline ? "Project baseline" : c.old_path ? `${c.old_path} → ${c.path}` : c.path}>
                   {#if isBaseline}<span class="text-muted">(project baseline)</span>{:else}{shortenPathFront(c.path)}{/if}
                 </span>
@@ -223,7 +233,7 @@
                   {:else if c.command}
                     <span class="font-mono text-12 text-muted" title={c.command}>$ {c.command.replace(/\s+/g, " ")}</span>
                   {:else}
-                    <span class="needs-reason text-12"><span class="amber-dot"></span>Needs a reason</span>
+                    <span class="text-12 text-muted">No reason yet</span>
                   {/if}
                 </span>
                 {#if lock}
@@ -469,6 +479,26 @@
     background: var(--accent-dim);
     box-shadow: inset 2px 0 0 var(--accent);
   }
+  .watch-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    color: var(--warning);
+    border-bottom: 1px solid var(--border);
+  }
+  .watch-start {
+    padding: 3px 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--foreground);
+    cursor: pointer;
+  }
+  .watch-banner span {
+    flex: 1 1 260px;
+  }
   .col-time {
     flex: 0 0 76px;
   }
@@ -493,7 +523,7 @@
     flex-shrink: 0;
   }
   .col-op {
-    flex: 0 0 14px;
+    flex: 0 0 52px;
     color: var(--muted-foreground);
   }
   .col-path {
@@ -503,12 +533,6 @@
   .col-reason {
     flex: 1 1 auto;
     min-width: 0;
-  }
-  .needs-reason {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--warning);
   }
   .col-lock {
     display: flex;
@@ -546,17 +570,9 @@
   }
 
   /* Width follows the panel, not the window.
-     900 and up: list and inspector side by side (actors shrink to initials under 1100).
+     900 and up: list and inspector side by side (actors shrink to initials under 640).
      640 to 899: the inspector slides over the list from the right.
      under 640: the inspector takes the whole panel, with Back (in the inspector). */
-  @container timeline (max-width: 1099px) {
-    .actor-name {
-      display: none;
-    }
-    .col-actor {
-      flex-basis: 18px;
-    }
-  }
   @container timeline (max-width: 899px) {
     .split-handle {
       display: none;
@@ -584,8 +600,12 @@
     .col-time {
       flex-basis: 64px;
     }
-    .col-op {
+    .col-op,
+    .actor-name {
       display: none;
+    }
+    .col-actor {
+      flex-basis: 18px;
     }
     .reason-chip-label,
     .filter-btn-label {

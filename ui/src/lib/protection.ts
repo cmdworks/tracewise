@@ -25,7 +25,7 @@ const LEVELS: Level[] = [
     rank: 0,
     name: "Not recording",
     guarantees: "Nothing: the watch daemon is not running, so changes made now are only found by the next scan.",
-    limits: "Start the daemon from Maintenance."
+    limits: "Start the watcher with Start daemon under Maintenance."
   },
   {
     rank: 1,

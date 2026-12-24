@@ -127,7 +127,8 @@ impl Database {
             .collect();
         let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI;
         let conn = Connection::open_with_flags(format!("file:{encoded}?immutable=1"), flags)?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap_or(0);
+        // a damaged file fails here and says so, rather than passing for an old schema
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version != LATEST_SCHEMA_VERSION {
             let msg = format!("this history is read-only and is at schema {version}, this Tracewise needs {LATEST_SCHEMA_VERSION}; Tracewise does not migrate old histories");
             return Err(rusqlite::Error::ToSqlConversionFailure(msg.into()));

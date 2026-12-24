@@ -5,6 +5,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- **app:** the release disk image carries the command line, so installing it from the app needs no download.
+- **app:** the timeline shows agent names and "new/edited/deleted" instead of letters, and warns when the watcher is off with a button to start it; Now shows only agents in use; plainer words on Health and Undo.
 - **cli:** the first `log`, `show`, `blame`, `why`, `diff`, `pending` or `note` in a project that has no history starts it (the same as `tracewise init`) and then runs, so nobody has to know to run `init` first. `undo`, `restore`, `forget` and `--json` never start a project as a side effect.
 - **cli:** `tracewise setup` asks nothing: the recommended watching and start-at-login are the defaults, and `--preset ask` brings the menu back. `scripts/install.sh --login` defaults to yes.
 - **cli:** bare `tracewise` shows the help (it was an error outside a project); a mistyped command names the one meant (`lgo` → `log`).
@@ -28,6 +30,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **vscode:** the lines Tracewise has seen change are marked with a yellowish bar, and hovering one shows (the text at the end of the line is off by default; `tracewise.blame.inlineText` brings it back) who, when and why with links to show the change, add a reason or undo it. After a save, reason buttons (Same as last, Bug fix, Refactor, New feature, Type my own…) appear in the status bar and stay until you answer, click ×, or close the file (`tracewise.askWhySeconds` makes them go away by themselves); they never block the editor. A **Tracewise** view in the activity bar has the desktop app's Timeline, Needs a reason and Status.
 
 ### Fixed
+- **cli:** `undo --actor` (and `--session`, `--intent`) puts back files the actor deleted; it skipped them.
+- **cli:** `blame` refuses a path outside the project; a damaged history database says so instead of "schema 0".
+- **app:** with no project to show, one plain message replaces the error banners.
 - **daemon:** `daemon.log` is rotated while the daemon runs, not only when it starts. `daemon stop` says so when the daemon did not stop, instead of reporting success and letting a second one start.
 - **capture:** a program that reuses the process id of a closed terminal is no longer mistaken for it.
 - **blame:** a change that was queued because the database was busy now gets its lines.

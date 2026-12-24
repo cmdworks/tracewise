@@ -75,9 +75,17 @@ jobs:
       - name: Install dependencies
         working-directory: ui
         run: pnpm install --frozen-lockfile
+      - name: Put the command line into the app
+        run: |
+          scripts/package.sh ${{ matrix.target }}
+          mkdir -p ui/src-tauri/resources
+          cp target/dist/*.tar.gz ui/src-tauri/resources/cli.tar.gz
+          cp scripts/install.sh ui/src-tauri/resources/install.sh
       - name: Build the disk image
         working-directory: ui
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles dmg
+        run: >-
+          pnpm tauri build --target ${{ matrix.target }} --bundles dmg
+          --config '{"bundle":{"resources":["resources/cli.tar.gz","resources/install.sh"]}}'
       - name: Name and checksum the disk image
         run: |
           version=${GITHUB_REF_NAME#v}

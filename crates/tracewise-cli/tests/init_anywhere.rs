@@ -496,3 +496,39 @@ fn connecting_an_agent_after_init_leaves_nothing_pending() {
     let pending = tw(dir.path(), home.path(), &["pending"]);
     assert!(pending.out.trim().is_empty(), "the files it wrote are explained: {}", pending.out);
 }
+
+#[test]
+fn undo_by_actor_restores_deleted_files_and_bad_reads_are_refused() {
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (d, h) = (dir.path(), home.path());
+    std::fs::create_dir(d.join("sub")).unwrap();
+    std::fs::write(d.join("sub/full"), "keep\n").unwrap();
+    std::fs::write(d.join("empty"), "").unwrap();
+    assert!(tw(d, h, &["init"]).ok());
+    std::fs::remove_dir_all(d.join("sub")).unwrap();
+    std::fs::remove_file(d.join("empty")).unwrap();
+    let agent = Command::new(env!("CARGO_BIN_EXE_tracewise"))
+        .args(["scan"])
+        .current_dir(d)
+        .env("TRACEWISE_HOME", h)
+        .env("HOME", h)
+        .env("TRACEWISE_ACTOR", "agent:claude:s1")
+        .output()
+        .unwrap();
+    assert!(agent.status.success());
+    let run = tw(d, h, &["undo", "--actor", "claude"]);
+    assert_eq!(std::fs::read_to_string(d.join("sub/full")).unwrap_or_default(), "keep\n", "{}{}", run.out, run.err);
+    assert!(d.join("empty").is_file(), "{}{}", run.out, run.err);
+
+    let outside = tw(d, h, &["blame", "/etc/hosts"]);
+    assert!(!outside.ok() && outside.err.contains("outside this project"), "{}{}", outside.out, outside.err);
+
+    let id = tracewise_git::read_marker(d).unwrap();
+    let data = h.join("projects").join(id);
+    for side in ["tracewise.db-wal", "tracewise.db-shm"] {
+        let _ = std::fs::remove_file(data.join(side));
+    }
+    std::fs::write(data.join("tracewise.db"), "junk").unwrap();
+    let damaged = tw(d, h, &["log"]);
+    assert!(!damaged.ok() && !damaged.err.contains("schema 0"), "{}", damaged.err);
+}

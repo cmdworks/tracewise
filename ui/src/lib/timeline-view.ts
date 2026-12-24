@@ -122,7 +122,7 @@ export function headerAt(items: TimelineListItem[], index: number): TimelineHead
   return null;
 }
 
-/** One letter for an operation, so the row stays short: M, C, D, R (anything else keeps its first letter). */
-export function opLetter(op: string): string {
-  return ({ modify: "M", create: "C", delete: "D", rename: "R" } as Record<string, string>)[op] ?? (op || "?").charAt(0).toUpperCase();
+/** A plain word for an operation (anything unknown is shown as it is). */
+export function opWord(op: string): string {
+  return ({ modify: "edited", create: "new", delete: "deleted", rename: "renamed" } as Record<string, string>)[op] ?? (op || "?");
 }

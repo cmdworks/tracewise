@@ -1,3 +1,4 @@
+import { isBaselineChange } from "../actors";
 import { invokeTracewise } from "$lib/api";
 import { parseJson } from "$lib/result";
 import { parseCapture } from "$lib/capture";
@@ -351,6 +352,12 @@ async function fallBackFromMissingProject() {
     // fall through to the plain message
   }
   app.currentRepo = "";
+  app.repoEpoch++; // answers still on their way for the gone project are dropped
+  app.changes = [];
+  app.loadProblem = {};
+  app.timelineLoading = false;
+  app.statusLoading = false;
+  app.agentsLoading = false;
   app.errorMsg = `The project you had open (${gone}) is not available any more. Choose a project from the list at the top.`;
 }
 
@@ -443,7 +450,8 @@ export async function fetchTimeline(repoArg?: string) {
         // a refresh or "load more" keeps what the person was looking at; only a missing selection falls back to the newest
         if (!app.selectedChange || !app.changes.some((c) => c.id === app.selectedChange!.id)) selectChange(app.changes[0]);
         if (!app.selectedFilePath) {
-          app.selectedFilePath = app.changes[0].path;
+          // a text file first: a hashed (binary) one has no lines to show
+          app.selectedFilePath = (app.changes.find((c) => !c.hash_only && !isBaselineChange(c)) ?? app.changes[0]).path;
         }
       }
       app.statusAnnouncement = `Loaded ${app.changes.length} changes`;

@@ -383,6 +383,11 @@ pub(crate) fn run_blame(json: bool, repo_paths: &RepoPaths, path: String, at: Op
             }
         }
     } else {
+        // the path is already project-relative; one that still is not points somewhere else
+        if std::path::Path::new(&path).components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+            eprintln!("tracewise: {path} is outside this project");
+            process::exit(1);
+        }
         let file_path = repo_paths.work_tree.join(&path);
         let content = match fs::read(&file_path).map(|b| String::from_utf8_lossy(&b).into_owned()) {
             Ok(c) => c,

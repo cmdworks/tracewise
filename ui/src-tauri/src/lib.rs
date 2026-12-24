@@ -10,24 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const ALLOWED_COMMANDS: &[&str] = &[
-    "status",
-    "log",
-    "show",
-    "blame",
-    "why",
-    "diff",
-    "undo",
-    "restore",
-    "pending",
-    "note",
-    "lock",
-    "jobs",
-    "commands",
-    "doctor",
-    "agent",
-    "config",
-    "capture",
-    "share",
+    "status", "log", "show", "blame", "why", "diff", "undo", "restore", "pending", "note", "lock", "jobs", "commands", "doctor", "agent",
+    "config", "capture", "share",
 ];
 
 const STRIPPED_ENV_VARS: &[&str] = &[
@@ -159,7 +143,8 @@ pub fn locate_tracewise_binary() -> Result<PathBuf, String> {
         }
     }
 
-    Err("tracewise binary not found in ~/.tracewise/bin, ~/.local/bin, ~/.cargo/bin, Homebrew, the workspace target folder, or PATH".to_string())
+    Err("tracewise binary not found in ~/.tracewise/bin, ~/.local/bin, ~/.cargo/bin, Homebrew, the workspace target folder, or PATH"
+        .to_string())
 }
 
 pub fn build_tracewise_command(tracewise_bin: &Path, args: &[String], repo_path: Option<&Path>) -> Command {
@@ -318,9 +303,19 @@ pub fn install_script(version: &str) -> String {
 
 /// Installs the command line (programs, command wrappers, shell hook, watcher) with the release installer; same as the one-line install.
 #[tauri::command]
-async fn install_cli() -> Result<TracewiseResult, String> {
+async fn install_cli(app: tauri::AppHandle) -> Result<TracewiseResult, String> {
+    use tauri::Manager;
     let mut cmd = Command::new("/bin/sh");
-    cmd.arg("-c").arg(install_script(env!("CARGO_PKG_VERSION"))).env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    // a release disk image carries the command line and its installer; a development build downloads them
+    match app.path().resource_dir().ok().map(|d| d.join("resources")) {
+        Some(dir) if dir.join("cli.tar.gz").is_file() => {
+            cmd.arg(dir.join("install.sh")).arg("--archive").arg(dir.join("cli.tar.gz")).args(["--login", "no"]);
+        }
+        _ => {
+            cmd.arg("-c").arg(install_script(env!("CARGO_PKG_VERSION")));
+        }
+    }
+    cmd.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
     for var in STRIPPED_ENV_VARS {
         cmd.env_remove(var);
     }
@@ -505,7 +500,11 @@ mod tests {
             if !matches!(args[0].as_str(), "init" | "scan") {
                 super::validate_tracewise_args(&args).expect("allow-listed");
             }
-            let out = build_tracewise_command(&bin, &args, Some(&dir)).env("TRACEWISE_HOME", root.join("home")).env("HOME", root.join("fake-home")).output().unwrap();
+            let out = build_tracewise_command(&bin, &args, Some(&dir))
+                .env("TRACEWISE_HOME", root.join("home"))
+                .env("HOME", root.join("fake-home"))
+                .output()
+                .unwrap();
             if !out.status.success() {
                 eprintln!("{args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
             }
@@ -522,7 +521,9 @@ mod tests {
         let rows: serde_json::Value = serde_json::from_str(&log).unwrap();
         let change = rows.as_array().unwrap().iter().find(|c| c["op"] == "modify").expect("a modify");
         let id = change["id"].as_str().unwrap();
-        for args in [vec!["lock", "list", "--json"], vec!["jobs", "--json"], vec!["pending", "--json"], vec!["doctor", "--verify", "--json"]] {
+        for args in
+            [vec!["lock", "list", "--json"], vec!["jobs", "--json"], vec!["pending", "--json"], vec!["doctor", "--verify", "--json"]]
+        {
             let (code, out) = sh(&args);
             assert_eq!(code, 0, "{args:?}");
             serde_json::from_str::<serde_json::Value>(&out).unwrap_or_else(|e| panic!("{args:?} not JSON: {e}"));

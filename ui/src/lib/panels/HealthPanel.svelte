@@ -17,11 +17,11 @@
   let holes = $derived(alerts(app.doctor, app.notices));
   let sections = $derived([
     { id: "health-protection", label: `Protection · ${lvl.name}` },
-    { id: "health-doctor", label: "Doctor" },
+    { id: "health-doctor", label: "Checks" },
     { id: "health-capture", label: app.capture?.preset ? `Capture · ${app.capture.preset}` : "Capture" },
     { id: "health-credited", label: segments.length ? `Who is credited · ${segments[0].percent}% ${segments[0].label.toLowerCase()}` : "Who is credited" },
     { id: "health-maintenance", label: "Maintenance" },
-    { id: "health-cli", label: "CLI runner" }
+    { id: "health-cli", label: "Commands" }
   ]);
 
   function go(id: string) {
@@ -37,13 +37,12 @@
   </nav>
 
   <section class="card mb-4" id="health-protection" aria-labelledby="protection-title">
-    <span class="badge badge-accent font-mono">LEVEL {lvl.rank} OF 3</span>
     <h2 id="protection-title" class="card-title mt-1 font-mono">Protection: {lvl.name}</h2>
     {#if !app.doctor}
       <p class="attr-note font-mono">Waiting for the health check…</p>
     {:else}
-      <p class="section-sub"><strong>Guarantees.</strong> {lvl.guarantees}</p>
-      <p class="section-sub"><strong>Does not.</strong> {lvl.limits}</p>
+      <p class="section-sub"><strong>What you get.</strong> {lvl.guarantees}</p>
+      <p class="section-sub"><strong>To improve.</strong> {lvl.limits}</p>
       {#if holes.length > 0}
         <ul class="alert-list font-mono" aria-label="Ways this can be bypassed">
           {#each holes as h}
@@ -59,29 +58,28 @@
   <section class="card mb-4" id="health-doctor">
     <div class="card-header-flex">
       <div>
-        <span class="badge badge-accent font-mono">DIAGNOSTICS</span>
-        <h2 class="card-title mt-1 font-mono">System Doctor Matrix</h2>
-        <p class="section-sub">Live component health via <code>tracewise doctor --json</code>:</p>
+        <h2 class="card-title mt-1 font-mono">Checks</h2>
+        <p class="section-sub">The parts Tracewise needs to record your work.</p>
       </div>
       <button type="button" class="btn btn-secondary btn-sm font-mono" onclick={() => fx.fetchDoctor()}>
         <Icon name="refresh" size={12} />
-        <span>Run Doctor</span>
+        <span>Check again</span>
       </button>
     </div>
 
     {#if app.doctor}
       <div class="doctor-matrix-grid mt-3">
         {#each [
-          { label: "Watch Daemon", ok: app.doctor.coverage?.daemon },
-          { label: "Git Wrapper", ok: app.doctor.coverage?.git_wrapper },
-          { label: "Shell Integration", ok: app.doctor.coverage?.shell },
-          { label: "Tool Shims", ok: app.doctor.coverage?.shims },
+          { label: "Background watcher", ok: app.doctor.coverage?.daemon },
+          { label: "Git", ok: app.doctor.coverage?.git_wrapper },
+          { label: "Terminal", ok: app.doctor.coverage?.shell },
+          { label: "File commands", ok: app.doctor.coverage?.shims },
         ] as item}
           <div class="doctor-cell font-mono" class:cell-ok={item.ok}>
             <Icon name={item.ok ? "check" : "alert"} size={14} />
             <span>{item.label}</span>
             <span class="badge {item.ok ? 'badge-accent' : 'badge-subtle'}">
-              {item.ok ? "HEALTHY" : "INACTIVE"}
+              {item.ok ? "ON" : "OFF"}
             </span>
           </div>
         {/each}

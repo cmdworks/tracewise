@@ -66,7 +66,11 @@ pub fn ask_text(title: &str, prompt: &str, ok: &str) -> Option<String> {
 
 /// A message the person only has to read.
 pub fn inform(title: &str, text: &str) {
-    let _ = osascript(&format!("display dialog {} with title {} buttons {{\"OK\"}} default button \"OK\"", applescript_quote(text), applescript_quote(title)));
+    let _ = osascript(&format!(
+        "display dialog {} with title {} buttons {{\"OK\"}} default button \"OK\"",
+        applescript_quote(text),
+        applescript_quote(title)
+    ));
 }
 
 /// A notification in the corner of the screen.
@@ -161,7 +165,10 @@ mod tests {
     #[test]
     fn the_scripts_have_the_buttons_and_the_default_the_dialogs_need() {
         let s = confirm_script("Undo", "Undo 3 changes by claude?", "Undo");
-        assert!(s.contains("buttons {\"Cancel\", \"Undo\"}") && s.contains("default button \"Cancel\""), "a confirmation defaults to the safe button: {s}");
+        assert!(
+            s.contains("buttons {\"Cancel\", \"Undo\"}") && s.contains("default button \"Cancel\""),
+            "a confirmation defaults to the safe button: {s}"
+        );
         assert!(ask_script("Reason", "Why?", "Save").starts_with("text returned of (display dialog"));
     }
 

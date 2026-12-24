@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shortenPathFront } from "./timeline-view";
   import Icon from "./Icon.svelte";
   import type { Tab, TracewiseStatus } from "./types";
   import { apply, load, next, save, type Theme } from "./theme";
@@ -84,7 +85,7 @@
             <Icon name="folder" size={13} class="text-muted shrink-0" />
             <div class="project-names truncate">
               <span class="project-name text-12 font-medium truncate">{projectName}</span>
-              <span class="project-path font-mono text-12 text-muted truncate">{displayRepoPath}</span>
+              <span class="project-path font-mono text-12 text-muted truncate">{shortenPathFront(displayRepoPath)}</span>
             </div>
           </div>
           <Icon name="chevron-down" size={13} class="text-muted shrink-0" />

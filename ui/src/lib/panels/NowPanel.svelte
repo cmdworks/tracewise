@@ -27,6 +27,11 @@
     // keep the draft when Tracewise refuses it (too short or generic), so the person can fix it
     if (await fx.submitBatchPendingNotes(group.items.map((i) => i.id), text)) batchInputs[group.id] = "";
   }
+
+  // agents this project has set up or seen; the rest wait behind a button (with none, all are offered)
+  let showAllAgents = $state(false);
+  let usedAgents = $derived(app.agents.filter((a) => a.hooks || a.skill || app.changes.some((c) => c.actor?.kind === "agent" && c.actor.name === a.name)));
+  let shownAgents = $derived(showAllAgents || usedAgents.length === 0 ? app.agents : usedAgents);
 </script>
 
 <div class="now-container select-none">
@@ -38,7 +43,7 @@
 
     <!-- Active Agents Grid -->
     <div class="active-agents-grid">
-      {#each app.agents as ag}
+      {#each shownAgents as ag (ag.name)}
         {@const act = fx.getActorInfo({ kind: ag.name, name: ag.name })}
         <div class="agent-card">
           <div class="agent-card-header">
@@ -71,6 +76,12 @@
         </div>
       {/each}
     </div>
+
+    {#if app.agents.length > usedAgents.length && usedAgents.length > 0}
+      <button type="button" class="hook-toggle-btn more-agents text-12" aria-expanded={showAllAgents} onclick={() => (showAllAgents = !showAllAgents)}>
+        {showAllAgents ? "Show only agents in use" : `Show ${app.agents.length - usedAgents.length} more agents`}
+      </button>
+    {/if}
 
     <!-- Sub-row info footer -->
     <div class="agents-status-subtext text-12 text-muted">
@@ -390,6 +401,9 @@
     color: var(--muted-foreground);
   }
 
+  .more-agents {
+    align-self: flex-start;
+  }
   .hook-toggle-btn {
     padding: 3px 8px;
     background: var(--bg);

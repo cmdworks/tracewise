@@ -6,7 +6,7 @@ import {
   getDateGroupLabel,
   flattenTimelineWithHeaders,
 } from "./timeline-view.ts";
-import { headerAt, opLetter } from "./timeline-view.ts";
+import { headerAt, opWord } from "./timeline-view.ts";
 import type { ChangeItem } from "./types.ts";
 
 describe("timeline-view helpers", () => {
@@ -111,6 +111,6 @@ describe("pinned day header and op letters", () => {
   });
 
   it("shortens operations to one letter", () => {
-    assert.deepEqual(["modify", "create", "delete", "rename", "baseline", ""].map(opLetter), ["M", "C", "D", "R", "B", "?"]);
+    assert.deepEqual(["modify", "create", "delete", "rename", "baseline", ""].map(opWord), ["edited", "new", "deleted", "renamed", "baseline", "?"]);
   });
 });

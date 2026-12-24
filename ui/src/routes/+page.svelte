@@ -69,7 +69,8 @@
 
     <!-- Content Workspace -->
     <main class="content-pane">
-      {#if app.errorMsg}
+      <!-- with no project chosen there is nothing to fail to load: the Timeline says how to add one -->
+      {#if app.errorMsg && (app.currentRepo || !/no history yet|not a (git )?repository/i.test(app.errorMsg))}
         <div class="alert alert-destructive" role="alert">
           <div class="alert-row">
             <Icon name="alert" size={15} />
@@ -79,7 +80,7 @@
         </div>
       {/if}
 
-      {#each app.panelProblems as key (key)}
+      {#each app.currentRepo ? app.panelProblems : [] as key (key)}
         <div class="alert alert-destructive" role="alert" data-problem={key}>
           <div class="alert-row">
             <Icon name="alert" size={15} />

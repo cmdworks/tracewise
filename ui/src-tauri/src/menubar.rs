@@ -100,10 +100,27 @@ pub enum Glyph {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     /// A line of text that does nothing (greyed, as the system draws it).
-    Label { text: String, glyph: Option<Glyph> },
-    Action { id: String, text: String, enabled: bool, glyph: Option<Glyph>, key: Option<&'static str> },
-    Check { id: String, text: String, checked: bool },
-    Submenu { text: String, glyph: Option<Glyph>, items: Vec<Item> },
+    Label {
+        text: String,
+        glyph: Option<Glyph>,
+    },
+    Action {
+        id: String,
+        text: String,
+        enabled: bool,
+        glyph: Option<Glyph>,
+        key: Option<&'static str>,
+    },
+    Check {
+        id: String,
+        text: String,
+        checked: bool,
+    },
+    Submenu {
+        text: String,
+        glyph: Option<Glyph>,
+        items: Vec<Item>,
+    },
     Separator,
 }
 
@@ -194,7 +211,11 @@ pub fn build_model(s: &Snapshot) -> Model {
                 checked: Some(&p.path) == current.map(|c| &c.path),
             })
             .collect();
-        items.push(Item::Submenu { text: current.map(|c| c.name.clone()).unwrap_or_else(|| "Project".to_string()), glyph: Some(Glyph::Folder), items: list });
+        items.push(Item::Submenu {
+            text: current.map(|c| c.name.clone()).unwrap_or_else(|| "Project".to_string()),
+            glyph: Some(Glyph::Folder),
+            items: list,
+        });
     }
     if let Some(last) = &s.last {
         items.push(label(format!("   {} · {}", last.who, last.age)));
@@ -241,12 +262,32 @@ pub fn build_model(s: &Snapshot) -> Model {
         acted = true;
     }
     if !s.jobs.is_empty() {
-        let list = s.jobs.iter().map(|j| Item::Action { id: format!("job:{}", j.id), text: format!("Stop {}", short(&j.text, 40)), enabled: true, glyph: Some(Glyph::Stop), key: None }).collect();
+        let list = s
+            .jobs
+            .iter()
+            .map(|j| Item::Action {
+                id: format!("job:{}", j.id),
+                text: format!("Stop {}", short(&j.text, 40)),
+                enabled: true,
+                glyph: Some(Glyph::Stop),
+                key: None,
+            })
+            .collect();
         items.push(Item::Submenu { text: format!("Background jobs ({})", s.jobs.len()), glyph: None, items: list });
         acted = true;
     }
     if !s.locks.is_empty() {
-        let list = s.locks.iter().map(|l| Item::Action { id: format!("lock:{l}"), text: format!("Release {}", short(l, 40)), enabled: true, glyph: None, key: None }).collect();
+        let list = s
+            .locks
+            .iter()
+            .map(|l| Item::Action {
+                id: format!("lock:{l}"),
+                text: format!("Release {}", short(l, 40)),
+                enabled: true,
+                glyph: None,
+                key: None,
+            })
+            .collect();
         items.push(Item::Submenu { text: format!("Locks ({})", s.locks.len()), glyph: None, items: list });
         acted = true;
     }
@@ -369,7 +410,11 @@ pub fn gather(current: Option<&str>) -> Snapshot {
     let capture = match ask(&["capture", "--json"], None) {
         Ok(c) => c,
         Err(e) => {
-            s.problem = Some(if e.contains("not found") { "tracewise is not installed: open Tracewise to install it".to_string() } else { format!("tracewise: {e}") });
+            s.problem = Some(if e.contains("not found") {
+                "tracewise is not installed: open Tracewise to install it".to_string()
+            } else {
+                format!("tracewise: {e}")
+            });
             return s;
         }
     };
@@ -383,7 +428,8 @@ pub fn gather(current: Option<&str>) -> Snapshot {
         (false, false) => Watcher::NotSet,
     });
     s.hooks = layers["hooks"].as_array().map(|a| a.iter().filter_map(|h| h.as_str().map(String::from)).collect()).unwrap_or_default();
-    s.warnings = capture["problems"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default();
+    s.warnings =
+        capture["problems"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect()).unwrap_or_default();
 
     if let Ok(repos) = ask(&["capture", "repos", "--json"], None) {
         s.projects = repos
@@ -392,7 +438,10 @@ pub fn gather(current: Option<&str>) -> Snapshot {
                 a.iter()
                     .filter_map(|r| {
                         let path = r["work_tree"].as_str()?.to_string();
-                        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+                        let name = std::path::Path::new(&path)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.clone());
                         Some(Project { path, name, changes: r["changes"].as_u64(), data_dir: r["data_dir"].as_str().map(String::from) })
                     })
                     .collect()
@@ -422,7 +471,12 @@ pub fn gather(current: Option<&str>) -> Snapshot {
                 .as_array()
                 .map(|a| {
                     a.iter()
-                        .filter_map(|j| Some(Job { id: j["id"].as_str()?.to_string(), text: j["command"].as_str().unwrap_or("background work").to_string() }))
+                        .filter_map(|j| {
+                            Some(Job {
+                                id: j["id"].as_str()?.to_string(),
+                                text: j["command"].as_str().unwrap_or("background work").to_string(),
+                            })
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -498,11 +552,20 @@ macro_rules! add_item {
     ($app:expr, $target:expr, $item:expr) => {
         match $item {
             Item::Label { text, glyph: None } => $target.append(&MenuItem::new($app, text, false, None::<&str>)?),
-            Item::Label { text, glyph: Some(g) } => $target.append(&IconMenuItem::with_native_icon($app, text, false, Some(native(*g)), None::<&str>)?),
+            Item::Label { text, glyph: Some(g) } => {
+                $target.append(&IconMenuItem::with_native_icon($app, text, false, Some(native(*g)), None::<&str>)?)
+            }
             Item::Action { id, text, enabled, glyph, key } => {
                 let accel = key.map(|k| format!("CmdOrCtrl+{}", k.to_uppercase()));
                 match glyph {
-                    Some(g) => $target.append(&IconMenuItem::with_id_and_native_icon($app, id, text, *enabled, Some(native(*g)), accel.as_deref())?),
+                    Some(g) => $target.append(&IconMenuItem::with_id_and_native_icon(
+                        $app,
+                        id,
+                        text,
+                        *enabled,
+                        Some(native(*g)),
+                        accel.as_deref(),
+                    )?),
                     None => $target.append(&MenuItem::with_id($app, id, text, *enabled, accel.as_deref())?),
                 }
             }
@@ -595,8 +658,12 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) -> Vec<std::path::PathBuf> {
     let mut snapshot = gather(current.as_deref());
     snapshot.login_item = crate::os::login_item_enabled(&home());
     snapshot.notifications = crate::os::read_prefs(&tracewise_home()).notifications;
-    let dirs: Vec<std::path::PathBuf> =
-        snapshot.projects.iter().filter_map(|p| p.data_dir.as_ref().map(std::path::PathBuf::from)).chain(std::iter::once(tracewise_home())).collect();
+    let dirs: Vec<std::path::PathBuf> = snapshot
+        .projects
+        .iter()
+        .filter_map(|p| p.data_dir.as_ref().map(std::path::PathBuf::from))
+        .chain(std::iter::once(tracewise_home()))
+        .collect();
     if snapshot.notifications {
         let allowed = live.last_pending_note.lock().ok().is_none_or(|t| t.is_none_or(|t| t.elapsed() >= PENDING_NOTE_EVERY));
         let prev = live.snapshot.lock().ok().and_then(|s| s.clone());
@@ -653,7 +720,9 @@ fn perform(id: &str, repo: Option<String>) {
     let repo = repo.as_deref();
     let result = |what: &str, r: Result<(String, String, i32), String>| match r {
         Ok((out, _, 0)) => inform(what, &first_lines(&out, 6)),
-        Ok((out, err, _)) => inform(what, &format!("It did not work:\n{}", first_lines(if err.trim().is_empty() { &out } else { &err }, 6))),
+        Ok((out, err, _)) => {
+            inform(what, &format!("It did not work:\n{}", first_lines(if err.trim().is_empty() { &out } else { &err }, 6)))
+        }
         Err(e) => inform(what, &format!("It did not work: {e}")),
     };
     if id == "verify" {
@@ -670,17 +739,28 @@ fn perform(id: &str, repo: Option<String>) {
         let which = if id.ends_with("push") { "push" } else { "fetch" };
         result(if which == "push" { "Send history" } else { "Get history" }, run_text(&["share", which], repo));
     } else if id == "add-reason" {
-        let Ok((out, _, 0)) = run_text(&["pending", "--json"], repo) else { return inform("Add a reason", "Could not read the changes without a reason.") };
+        let Ok((out, _, 0)) = run_text(&["pending", "--json"], repo) else {
+            return inform("Add a reason", "Could not read the changes without a reason.");
+        };
         let rows: Value = serde_json::from_str(&out).unwrap_or_default();
         let Some(change) = rows.as_array().and_then(|a| a.first()) else { return inform("Add a reason", "Every change has a reason.") };
         let (cid, path) = (change["id"].as_str().unwrap_or(""), change["path"].as_str().unwrap_or(""));
-        if let Some(text) = ask_text("Add a reason", &format!("Why was {path} changed? (at least 12 characters, say why and not what)"), "Save") {
+        if let Some(text) =
+            ask_text("Add a reason", &format!("Why was {path} changed? (at least 12 characters, say why and not what)"), "Save")
+        {
             result("Add a reason", run_text(&["note", cid, &text], repo));
         }
     } else if id == "undo-agent" {
-        let Ok((out, _, 0)) = run_text(&["log", "--limit", "50", "--json"], repo) else { return inform("Undo", "Could not read the history.") };
+        let Ok((out, _, 0)) = run_text(&["log", "--limit", "50", "--json"], repo) else {
+            return inform("Undo", "Could not read the history.");
+        };
         let rows: Value = serde_json::from_str(&out).unwrap_or_default();
-        let Some(agent) = rows.as_array().and_then(|a| a.iter().find(|r| r["actor"]["kind"] == "agent")).and_then(|r| r["actor"]["name"].as_str()).map(String::from) else {
+        let Some(agent) = rows
+            .as_array()
+            .and_then(|a| a.iter().find(|r| r["actor"]["kind"] == "agent"))
+            .and_then(|r| r["actor"]["name"].as_str())
+            .map(String::from)
+        else {
             return inform("Undo", "No agent has changed anything here.");
         };
         // what would happen first: the dry run, so the question says what will be undone
@@ -729,7 +809,15 @@ fn open_terminal(path: &str) {
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
     let (rgba, w, h) = icon_rgba(IconState::Idle);
-    let initial = menu_of(app, &[label("Tracewise"), Item::Separator, action("open-app", "Open Tracewise…", Some(Glyph::App), Some("o")), action("quit", "Quit Tracewise", None, Some("q"))])?;
+    let initial = menu_of(
+        app,
+        &[
+            label("Tracewise"),
+            Item::Separator,
+            action("open-app", "Open Tracewise…", Some(Glyph::App), Some("o")),
+            action("quit", "Quit Tracewise", None, Some("q")),
+        ],
+    )?;
     TrayIconBuilder::with_id("tracewise")
         .icon(tauri::image::Image::new_owned(rgba, w, h))
         .icon_as_template(true)
@@ -853,7 +941,9 @@ mod tests {
         assert!(t.iter().any(|x| x == "Open Tracewise…") && t.iter().any(|x| x == "Quit Tracewise"));
         assert!(!t.iter().any(|x| x.to_lowercase().contains("controller")), "the menu never calls itself a controller: {t:?}");
         // the current project is ticked in the submenu
-        let Some(Item::Submenu { items, .. }) = m.items.iter().find(|i| matches!(i, Item::Submenu { .. })) else { panic!("no project menu") };
+        let Some(Item::Submenu { items, .. }) = m.items.iter().find(|i| matches!(i, Item::Submenu { .. })) else {
+            panic!("no project menu")
+        };
         assert!(matches!(&items[0], Item::Check { checked: true, id, .. } if id == "project:/a/tw"));
         assert!(matches!(&items[1], Item::Check { checked: false, .. }));
     }
@@ -862,7 +952,9 @@ mod tests {
     fn the_watcher_row_offers_stop_when_it_runs_and_start_when_it_does_not() {
         let mut s = snapshot();
         s.watcher = Some(Watcher::Running);
-        let ids = |m: &Model| m.items.iter().filter_map(|i| if let Item::Action { id, .. } = i { Some(id.clone()) } else { None }).collect::<Vec<_>>();
+        let ids = |m: &Model| {
+            m.items.iter().filter_map(|i| if let Item::Action { id, .. } = i { Some(id.clone()) } else { None }).collect::<Vec<_>>()
+        };
         let running = build_model(&s);
         assert!(ids(&running).contains(&"watcher:stop".to_string()) && !ids(&running).contains(&"watcher:start".to_string()));
         assert_eq!(running.icon, IconState::Recording);
@@ -882,14 +974,20 @@ mod tests {
         let t = texts(&m);
         assert!(t.iter().any(|x| x.contains("capture.mode is `full`")), "{t:?}");
         assert!(t.iter().any(|x| x == "3 changes without a reason…"), "{t:?}");
-        let missing = build_model(&Snapshot { problem: Some("tracewise is not installed: open Tracewise to install it".into()), ..Snapshot::default() });
+        let missing = build_model(&Snapshot {
+            problem: Some("tracewise is not installed: open Tracewise to install it".into()),
+            ..Snapshot::default()
+        });
         assert_eq!(missing.icon, IconState::Attention);
         assert!(texts(&missing).iter().any(|x| x.contains("not installed")));
         assert!(texts(&missing).iter().any(|x| x == "Open Tracewise…"));
         let idle = build_model(&Snapshot { preset: Some("agents".into()), watcher: Some(Watcher::NotSet), ..Snapshot::default() });
         assert_eq!(idle.icon, IconState::Idle);
         assert!(texts(&idle).iter().any(|x| x.starts_with("No project")));
-        assert!(idle.items.iter().any(|i| matches!(i, Item::Action { id, enabled: false, .. } if id == "open-terminal")), "no project: no terminal");
+        assert!(
+            idle.items.iter().any(|i| matches!(i, Item::Action { id, enabled: false, .. } if id == "open-terminal")),
+            "no project: no terminal"
+        );
     }
 
     #[test]
@@ -921,7 +1019,11 @@ mod tests {
         for absent in ["add-reason", "undo-agent", "share:push"] {
             assert!(!plain_ids.iter().any(|i| i == absent), "{absent} without anything to act on: {plain_ids:?}");
         }
-        assert!(plain_ids.contains(&"verify".to_string()) && plain_ids.contains(&"pref:login".to_string()) && plain_ids.contains(&"pref:notify".to_string()));
+        assert!(
+            plain_ids.contains(&"verify".to_string())
+                && plain_ids.contains(&"pref:login".to_string())
+                && plain_ids.contains(&"pref:notify".to_string())
+        );
         let mut s = snapshot();
         s.pending = 2;
         s.pending_id = Some("c1".into());
@@ -935,10 +1037,22 @@ mod tests {
             assert!(busy.iter().any(|i| i == present), "{present}: {busy:?}");
         }
         let t = texts(&build_model(&s));
-        assert!(t.iter().any(|x| x == "Undo claude’s last half hour…") && t.iter().any(|x| x == "Background jobs (1)") && t.iter().any(|x| x == "Locks (1)"), "{t:?}");
-        let Some(Item::Submenu { items, .. }) = build_model(&s).items.iter().find(|i| matches!(i, Item::Submenu { text, .. } if text == "Preferences")).cloned() else { panic!("no preferences") };
+        assert!(
+            t.iter().any(|x| x == "Undo claude’s last half hour…")
+                && t.iter().any(|x| x == "Background jobs (1)")
+                && t.iter().any(|x| x == "Locks (1)"),
+            "{t:?}"
+        );
+        let Some(Item::Submenu { items, .. }) =
+            build_model(&s).items.iter().find(|i| matches!(i, Item::Submenu { text, .. } if text == "Preferences")).cloned()
+        else {
+            panic!("no preferences")
+        };
         assert!(matches!(&items[0], Item::Check { id, checked: true, .. } if id == "pref:login"));
-        assert!(matches!(&items[1], Item::Check { id, checked: false, .. } if id == "pref:notify"), "notifications are off until turned on");
+        assert!(
+            matches!(&items[1], Item::Check { id, checked: false, .. } if id == "pref:notify"),
+            "notifications are off until turned on"
+        );
     }
 
     #[test]
@@ -965,9 +1079,16 @@ mod tests {
     #[test]
     fn the_default_project_skips_the_temporary_folder() {
         let tmp = std::env::temp_dir().to_string_lossy().into_owned();
-        let projects = vec![Project { path: tmp, name: "T".into(), changes: None, data_dir: None }, Project { path: "/Users/x/real".into(), name: "real".into(), changes: None, data_dir: None }];
+        let projects = vec![
+            Project { path: tmp, name: "T".into(), changes: None, data_dir: None },
+            Project { path: "/Users/x/real".into(), name: "real".into(), changes: None, data_dir: None },
+        ];
         assert_eq!(default_project(&projects).as_deref(), Some("/Users/x/real"));
-        assert_eq!(default_project(&projects[..1]).as_deref(), projects[0].path.as_str().into(), "only a temporary project: it is still the default");
+        assert_eq!(
+            default_project(&projects[..1]).as_deref(),
+            projects[0].path.as_str().into(),
+            "only a temporary project: it is still the default"
+        );
         assert_eq!(default_project(&[]), None);
     }
 
@@ -995,7 +1116,10 @@ mod tests {
 
     #[test]
     fn each_state_has_its_own_icon_of_the_right_size() {
-        let sizes: Vec<usize> = [IconState::Recording, IconState::Idle, IconState::Attention].iter().map(|s| icon_rgba(*s).0.iter().skip(3).step_by(4).filter(|a| **a > 0).count()).collect();
+        let sizes: Vec<usize> = [IconState::Recording, IconState::Idle, IconState::Attention]
+            .iter()
+            .map(|s| icon_rgba(*s).0.iter().skip(3).step_by(4).filter(|a| **a > 0).count())
+            .collect();
         assert!(sizes[0] > sizes[1], "a filled disc has more pixels than a ring: {sizes:?}");
         assert_ne!(sizes[1], sizes[2]);
         let (px, w, h) = icon_rgba(IconState::Idle);
@@ -1004,7 +1128,25 @@ mod tests {
 
     #[test]
     fn every_command_the_menu_runs_is_allowed_and_nothing_else_is() {
-        for args in [vec!["jobs", "--json"], vec!["jobs", "--stop", "j1"], vec!["lock", "list", "--json"], vec!["lock", "release", "a.rs"], vec!["doctor", "--verify"], vec!["share", "push"], vec!["share", "fetch"], vec!["note", "c1", "why this changed"], vec!["undo", "--actor", "claude", "--since", "30m", "--dry-run"], vec!["undo", "--actor", "claude", "--since", "30m"], vec!["status", "--json"], vec!["capture", "--json"], vec!["capture", "repos", "--json"], vec!["capture", "daemon", "start"], vec!["capture", "daemon", "stop"], vec!["log", "--limit", "1", "--json"], vec!["pending", "--json"]] {
+        for args in [
+            vec!["jobs", "--json"],
+            vec!["jobs", "--stop", "j1"],
+            vec!["lock", "list", "--json"],
+            vec!["lock", "release", "a.rs"],
+            vec!["doctor", "--verify"],
+            vec!["share", "push"],
+            vec!["share", "fetch"],
+            vec!["note", "c1", "why this changed"],
+            vec!["undo", "--actor", "claude", "--since", "30m", "--dry-run"],
+            vec!["undo", "--actor", "claude", "--since", "30m"],
+            vec!["status", "--json"],
+            vec!["capture", "--json"],
+            vec!["capture", "repos", "--json"],
+            vec!["capture", "daemon", "start"],
+            vec!["capture", "daemon", "stop"],
+            vec!["log", "--limit", "1", "--json"],
+            vec!["pending", "--json"],
+        ] {
             let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
             assert!(validate_tracewise_args(&args).is_ok(), "{args:?}");
         }

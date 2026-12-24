@@ -225,7 +225,9 @@ fn revert_actor_path(
         return;
     };
 
-    if !full_path.exists() {
+    // a file the actor deleted is put back; one gone for any other reason is left alone
+    let missing = !full_path.exists();
+    if missing && !path_changes.last().is_some_and(|c| c.op == "delete" && ctx.target.matches(c)) {
         skipped.push(path.to_string());
         return;
     }
@@ -242,7 +244,8 @@ fn revert_actor_path(
         return;
     }
 
-    let Some(mut current_text) = fs::read(&full_path).ok().and_then(|b| String::from_utf8(b).ok()) else {
+    let on_disk = if missing { Some(String::new()) } else { fs::read(&full_path).ok().and_then(|b| String::from_utf8(b).ok()) };
+    let Some(mut current_text) = on_disk else {
         skipped.push(path.to_string());
         return;
     };
@@ -294,8 +297,11 @@ fn revert_actor_path(
         }
         reverted.push(path.to_string());
         path_undoes.insert(path.to_string(), undone_ids);
-    } else if current_text != initial_text {
+    } else if missing || current_text != initial_text {
         if !ctx.dry_run {
+            if let Some(dir) = full_path.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
             let tmp_path = full_path.with_extension(format!("{}.tmp", ulid::Ulid::new()));
             if fs::write(&tmp_path, current_text.as_bytes()).is_ok() {
                 if fs::rename(&tmp_path, &full_path).is_ok() {

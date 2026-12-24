@@ -1,4 +1,5 @@
 /target
+/ui/src-tauri/resources/
 .DS_Store
 node_modules/
 ui/build/

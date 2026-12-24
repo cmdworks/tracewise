@@ -49,7 +49,7 @@
   </div>
 
   <div class="card mb-4">
-    <h2 class="card-title font-mono">Batch Rollback by Actor & Window</h2>
+    <h2 class="card-title font-mono">Undo an agent’s recent work</h2>
     <p class="section-sub">Roll back all changes produced by an agent within a timeframe:</p>
 
     <div class="batch-form-grid mt-3">
@@ -95,14 +95,14 @@
         disabled={app.batchDryRunLoading}
       >
         <Icon name="search" size={13} />
-        <span>{app.batchDryRunLoading ? "Scanning…" : `Dry Run Rollback for ${app.batchActor} (${app.batchSince})`}</span>
+        <span>{app.batchDryRunLoading ? "Scanning…" : `Preview undo of ${app.batchActor}, last ${app.batchSince}`}</span>
       </button>
     </div>
   </div>
 
   {#if app.batchDryRunResult}
     <div class="card">
-      <h3 class="card-title font-mono">Dry Run Verification Result</h3>
+      <h3 class="card-title font-mono">Preview</h3>
       {#if app.batchDryRunResult.error}
         <div class="alert alert-destructive mt-3 font-mono">{app.batchDryRunResult.error}</div>
       {:else}
