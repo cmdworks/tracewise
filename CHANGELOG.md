@@ -30,6 +30,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **vscode:** the lines Tracewise has seen change are marked with a yellowish bar, and hovering one shows (the text at the end of the line is off by default; `tracewise.blame.inlineText` brings it back) who, when and why with links to show the change, add a reason or undo it. After a save, reason buttons (Same as last, Bug fix, Refactor, New feature, Type my own…) appear in the status bar and stay until you answer, click ×, or close the file (`tracewise.askWhySeconds` makes them go away by themselves); they never block the editor. A **Tracewise** view in the activity bar has the desktop app's Timeline, Needs a reason and Status.
 
 ### Fixed
+- **worktrees:** each linked git worktree has its own history, locks and notices. All worktrees shared one, kept by relative path, so one edit in a worktree was recorded as several (every switch between two checkouts looked like an edit, often under the person's name), an agent was told of edits made in another checkout, and a lock in one checkout refused an edit in another. A worktree's history starts by itself; the project id and sharing stay the main checkout's. Records already mixed into the main history stay there.
+- **shims:** an agent's shell edit is no longer refused by the lock its own hook had just taken when the process chain gives no session id.
 - **cli:** `undo --actor` (and `--session`, `--intent`) puts back files the actor deleted; it skipped them.
 - **cli:** `blame` refuses a path outside the project; a damaged history database says so instead of "schema 0".
 - **app:** with no project to show, one plain message replaces the error banners.

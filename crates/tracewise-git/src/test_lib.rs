@@ -32,7 +32,7 @@ fn test_discover_worktree() {
     assert_eq!(discovered.work_tree, wt_repo.canonicalize().unwrap());
     assert_eq!(discovered.git_dir, wt_git_dir.canonicalize().unwrap());
     assert_eq!(discovered.git_common_dir, main_git.canonicalize().unwrap());
-    assert_eq!(discovered.data_dir(), main_git.canonicalize().unwrap().join("tracewise"));
+    assert_eq!(discovered.project_dir(), main_git.canonicalize().unwrap().join("tracewise"));
 }
 
 #[test]
@@ -156,7 +156,16 @@ fn linked_worktree_finds_the_marker_of_the_main_work_tree() {
     fs::create_dir_all(&wt).unwrap();
     fs::write(wt.join(".git"), format!("gitdir: {}\n", wt_git.display())).unwrap();
     let home = t.path().join("home");
-    assert_eq!(RepoPaths::discover(&wt).unwrap().data_dir_in(&home), home.join("projects").join(marker_id()));
+    let (linked, project) = (RepoPaths::discover(&wt).unwrap(), home.join("projects").join(marker_id()));
+    assert_eq!(linked.project_dir_in(&home), project);
+    // the history is its own: nothing until it started, then the folder its id names
+    assert!(linked.is_linked_worktree() && linked.worktree_id().is_none());
+    assert_eq!(linked.data_dir_in(&home), project.join("worktrees/none"));
+    fs::write(linked.worktree_id_file(), "01ARZ3NDEKTSV4RRFFQ69G5FAV\n").unwrap();
+    assert_eq!(linked.data_dir_in(&home), project.join("worktrees/01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    fs::write(linked.worktree_id_file(), "../../elsewhere").unwrap();
+    assert_eq!(linked.data_dir_in(&home), project.join("worktrees/none"), "an id that is not one is never a path");
+    assert!(!RepoPaths::discover(&main).unwrap().is_linked_worktree());
 }
 
 fn put(root: &Path, rel: &str) {

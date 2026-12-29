@@ -129,7 +129,7 @@ pub fn migrate_v1(repo: &RepoPaths, home: &Path) -> io::Result<Option<ProjectInf
 
 /// A move that stopped after the switch (the database is in the new folder) but before the note and the registry were written.
 fn finish_interrupted(repo: &RepoPaths, home: &Path, legacy: &Path, lock: &Path) -> io::Result<Option<ProjectInfo>> {
-    let data_dir = repo.data_dir_in(home);
+    let data_dir = repo.project_dir_in(home);
     // only the lock says a move started here: a legacy folder without a database may just be another checkout's leftover
     if !lock.exists() || data_dir == legacy || !data_dir.join("tracewise.db").is_file() {
         return Ok(None);

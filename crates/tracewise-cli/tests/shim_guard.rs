@@ -33,3 +33,22 @@ fn a_shim_command_that_fails_midway_records_what_it_really_changed() {
     deleted.sort();
     assert_eq!(deleted, ["a.txt", "b.txt"]);
 }
+
+/// An agent's own lock does not refuse the shell edit its hook just allowed, also when the process chain gives no session id;
+/// another agent's lock still does.
+#[test]
+fn an_agents_own_lock_lets_its_shell_edit_through() {
+    let repo = Repo::uninitialised("[profile]\ncoordination = true\n");
+    repo.write("x.txt", "one\n");
+    assert!(repo.me(&["init"]).ok());
+    let edit = r#"{"agent":"claude","session":"s1","paths":["x.txt"]}"#;
+    assert_eq!(repo.with("agent:claude:s1", &["hook", "pre-edit"], Some(edit), &[]).json()["decision"], "allow");
+
+    let sed = |to: &str, actor: &str| repo.as_program("sed", &["-i", "", &format!("s/.*/{to}/"), "x.txt"], &[("TRACEWISE_ACTOR", actor)]);
+    let own = sed("two", "agent:claude");
+    assert!(own.ok(), "{}", own.err);
+    assert_eq!(repo.read("x.txt"), "two\n");
+    let other = sed("three", "agent:codex");
+    assert!(!other.ok() && other.err.contains("held by claude"), "{}", other.err);
+    assert_eq!(repo.read("x.txt"), "two\n");
+}

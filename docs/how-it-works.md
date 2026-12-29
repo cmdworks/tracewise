@@ -70,7 +70,9 @@ Everything lives in `~/.tracewise/projects/<id>/`. A small marker file, `.tracew
 | `tracewise.db` | the records, in SQLite (WAL mode) |
 | `objects/` | the file versions, as git blobs. Tracewise keeps its own copy even of versions git has, because `git gc` deletes what no commit reaches; `tracewise doctor --gc` packs them with deltas and deletes the ones no record needs (after `forget`) |
 
-The folder is outside your working tree, so git never sees it, and all worktrees of a repository share it. Files are readable by you only. Measured sizes: 1,000 small edits take about 3 MB; 5,000 edits of 10–100 lines about 42 MB, with `log`, `blame` and `verify` each under 30 ms.
+The folder is outside your working tree, so git never sees it. Files are readable by you only. Measured sizes: 1,000 small edits take about 3 MB; 5,000 edits of 10–100 lines about 42 MB, with `log`, `blame` and `verify` each under 30 ms.
+
+**Worktrees.** The worktrees of a repository are one project, but each linked worktree (`git worktree add`) has its own copy of every file, so it has its own history in `worktrees/<id>/` with the same files: its own changes, locks, blame and undo. It starts by itself the first time an agent or a command runs there, with the files as they are then. Sharing sends the main checkout's history. When a worktree's branch is merged, the main checkout records the merge as git's change; the worktree's own records, with their reasons, stay in its history. Removing a worktree leaves its history folder on disk.
 
 By default each change is flushed to disk before it is reported as recorded, so even a power cut loses nothing.
 
@@ -127,7 +129,7 @@ With the `coordination` [profile](configuration.md#profiles), Tracewise keeps tw
 - after *you* save a file, agents wait a short grace period (20 s) before editing it;
 - a person or script can't be stopped, but a write to a locked file is recorded as a conflict, and the holder is told at its next turn.
 
-Locks are advisory and local to one machine. Locks expire after two minutes without activity; `tracewise lock list` and `tracewise lock release` manage them.
+Locks are advisory, local to one machine, and hold within one checkout: the same file in another worktree is another copy. Locks expire after two minutes without activity; `tracewise lock list` and `tracewise lock release` manage them.
 
 ## 8. Speed and safety
 

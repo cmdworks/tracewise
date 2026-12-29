@@ -28,14 +28,45 @@ impl RepoPaths {
         self.git_dir.is_dir()
     }
 
-    /// The data directory under the Tracewise home.
+    /// True in a linked git worktree (`git worktree add`), false in the main checkout and in a submodule.
+    pub fn is_linked_worktree(&self) -> bool {
+        self.git_dir != self.git_common_dir
+    }
+
+    /// Where this checkout's history lives: the project folder for the main checkout, a folder of its own inside it for a linked
+    /// worktree. Two checkouts have two copies of every file: one history for both read each switch between them as an edit, and
+    /// locks and notices crossed over.
     pub fn data_dir(&self) -> PathBuf {
         self.data_dir_in(&tracewise_platform::paths::tracewise_home_dir())
     }
 
+    pub fn data_dir_in(&self, home: &Path) -> PathBuf {
+        let project = self.project_dir_in(home);
+        if !self.is_linked_worktree() {
+            return project;
+        }
+        project.join("worktrees").join(self.worktree_id().unwrap_or_else(|| "none".to_string()))
+    }
+
+    /// The id a linked worktree got when its history started. It is kept in git's own folder for the worktree, so it goes when the
+    /// worktree is removed: another one made later under the same name starts its own history.
+    pub fn worktree_id(&self) -> Option<String> {
+        let id = fs::read_to_string(self.worktree_id_file()).ok()?.trim().to_string();
+        (id.len() == 26 && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(id)
+    }
+
+    pub fn worktree_id_file(&self) -> PathBuf {
+        self.git_dir.join("tracewise-worktree")
+    }
+
+    /// The project's folder, one for all its worktrees: identity, sharing, and the main checkout's history.
+    pub fn project_dir(&self) -> PathBuf {
+        self.project_dir_in(&tracewise_platform::paths::tracewise_home_dir())
+    }
+
     /// The legacy `<git common dir>/tracewise` while its database exists and it has not moved; else `<home>/projects/<id>` when a
     /// marker (or the legacy folder's `MOVED` note) names the project; else the legacy path.
-    pub fn data_dir_in(&self, home: &Path) -> PathBuf {
+    pub fn project_dir_in(&self, home: &Path) -> PathBuf {
         let legacy = self.git_common_dir.join("tracewise");
         // a database made there after the move (an old Tracewise) never takes the project back
         if legacy.join("tracewise.db").exists() && !legacy.join("MOVED").exists() {

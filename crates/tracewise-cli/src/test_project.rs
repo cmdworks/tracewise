@@ -122,7 +122,7 @@ fn migrate_from_a_linked_worktree_puts_the_marker_in_the_main_checkout() {
     let info = migrate_v1(&repo, home.path()).unwrap().unwrap();
     assert_eq!(read_marker(dir.path()), Some(info.id.clone()));
     assert_eq!(main.data_dir_in(home.path()), info.data_dir);
-    assert_eq!(repo.data_dir_in(home.path()), info.data_dir);
+    assert_eq!(repo.project_dir_in(home.path()), info.data_dir);
 }
 
 #[test]

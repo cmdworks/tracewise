@@ -172,7 +172,7 @@ pub(crate) fn run_status(json: bool, repo_paths: &RepoPaths) {
             "daemon": daemon_status,
             "capture": { "mode": mode.name(), "preset": preset },
             "repo_id": tracewise_core::identity::repo_id(
-                &repo_paths.data_dir(),
+                &repo_paths.project_dir(),
                 &main_work_tree(repo_paths),
             ),
             "share": share_json,

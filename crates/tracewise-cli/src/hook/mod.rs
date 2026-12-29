@@ -99,6 +99,9 @@ pub fn execute_hook(event: &str, input: HookInput) -> Result<HookOutput, String>
     let data_dir = repo_paths.data_dir();
     let db_path = data_dir.join("tracewise.db");
     if !db_path.exists() {
+        if crate::util::worktree_unstarted(&repo_paths) {
+            crate::util::start_worktree_in_background(&repo_paths);
+        }
         return Ok(HookOutput { decision: "allow", reason: None, notice: None });
     }
     // a copy not adopted yet shares the original's data folder (stamped with the original's path): record nothing there. Only on a

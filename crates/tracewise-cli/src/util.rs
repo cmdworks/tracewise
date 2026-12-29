@@ -151,7 +151,7 @@ pub fn safe_join(root: &std::path::Path, rel: &str) -> Option<std::path::PathBuf
     tracewise_core::share::is_safe_rel_path(rel).then(|| root.join(rel))
 }
 
-/// The repository's own work tree: for a linked worktree that is the main one (the data folder is shared).
+/// The repository's own work tree: for a linked worktree that is the main one (the project is shared).
 pub fn main_work_tree(repo: &RepoPaths) -> PathBuf {
     if repo.git_common_dir.file_name().is_some_and(|n| n == ".git") {
         if let Some(parent) = repo.git_common_dir.parent() {
@@ -165,7 +165,7 @@ pub fn main_work_tree(repo: &RepoPaths) -> PathBuf {
 /// stamp check comes first; only on a mismatch is `copy_of` asked, which tells a copy (the original still holds the id) from a
 /// moved folder (it re-stamps).
 pub fn in_unadopted_copy(repo: &RepoPaths) -> bool {
-    tracewise_core::identity::work_tree_of(&repo.data_dir()).is_some_and(|h| h != main_work_tree(repo)) && copy_of(repo).is_some()
+    tracewise_core::identity::work_tree_of(&repo.project_dir()).is_some_and(|h| h != main_work_tree(repo)) && copy_of(repo).is_some()
 }
 
 /// `Some(original)` when this folder is an unadopted copy of another repository folder.
@@ -183,7 +183,7 @@ fn id_at(home: &Path, folder: &Path) -> Option<String> {
 }
 
 pub(crate) fn copy_of_in(repo: &RepoPaths, home: &Path) -> Option<PathBuf> {
-    let data_dir = repo.data_dir_in(home);
+    let data_dir = repo.project_dir_in(home);
     if !data_dir.join("tracewise.db").exists() {
         return None;
     }
@@ -191,6 +191,67 @@ pub(crate) fn copy_of_in(repo: &RepoPaths, home: &Path) -> Option<PathBuf> {
         tracewise_core::identity::CopyState::Copy { original } => Some(original),
         _ => None,
     }
+}
+
+/// True in a linked worktree of a recorded project whose own history has not started.
+pub fn worktree_unstarted(repo: &RepoPaths) -> bool {
+    repo.is_linked_worktree()
+        && !repo.data_dir().join("tracewise.db").is_file()
+        && repo.project_dir().join("tracewise.db").is_file()
+        && std::env::var_os("TRACEWISE_NO_AUTO_INIT").is_none()
+        && !in_unadopted_copy(repo)
+}
+
+/// Starts a linked worktree's history: its files are noted as they are now. Made aside and moved into place, so a process that is
+/// stopped half way or a second one at the same moment never leaves a history that lacks files.
+pub fn start_worktree(repo: &RepoPaths) -> std::io::Result<()> {
+    use std::io::Write;
+    let all = repo.project_dir().join("worktrees");
+    let new_id = ulid::Ulid::new().to_string();
+    let aside = all.join(format!(".{new_id}"));
+    tracewise_platform::private::create_dir_all(&aside)?;
+    let (branch, head) = tracewise_git::get_git_info(repo);
+    let files = tracewise_git::walk_baseline_files(&repo.work_tree);
+    let made = tracewise_core::record_baseline(&repo.work_tree, &aside, &branch, &head, &files).and_then(|_| {
+        // a history that was deleted while the worktree stayed keeps the id it had
+        let id = repo.worktree_id().unwrap_or(new_id);
+        fs::rename(&aside, all.join(&id))?;
+        if repo.worktree_id().is_none() {
+            // whoever writes the id first owns the history
+            if let Err(e) = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(repo.worktree_id_file())
+                .and_then(|mut f| f.write_all(id.as_bytes()))
+            {
+                let _ = fs::remove_dir_all(all.join(&id));
+                return Err(e);
+            }
+        }
+        Ok(())
+    });
+    if made.is_err() {
+        let _ = fs::remove_dir_all(&aside);
+        return if repo.data_dir().join("tracewise.db").is_file() { Ok(()) } else { made };
+    }
+    if tracewise_core::repos::register(&repo.work_tree, &repo.data_dir()) {
+        tracewise_core::repos::wake_daemon();
+    }
+    Ok(())
+}
+
+/// The same from a hook, which has milliseconds: another process does it, and the hook goes on.
+pub fn start_worktree_in_background(repo: &RepoPaths) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let null = std::process::Stdio::null;
+    let _ = std::process::Command::new(exe)
+        .arg("-C")
+        .arg(&repo.work_tree)
+        .args(["status", "--json"])
+        .stdin(null())
+        .stdout(null())
+        .stderr(null())
+        .spawn();
 }
 
 fn lexical(p: &Path) -> PathBuf {

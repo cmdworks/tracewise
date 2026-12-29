@@ -105,7 +105,7 @@ pub(crate) fn run_doctor(json: bool, repo_paths: &RepoPaths) {
     let attribution = if db_path.exists() { attribution_summary(&db_path, 7) } else { None };
     let prune_candidates = if db_path.exists() { crate::cmd_history::prune::candidates(repo_paths) } else { 0 };
     let profile = tracewise_core::profile::ProfileConfig::from_root(&repo_paths.work_tree);
-    let sharing = tracewise_core::share::sharing_warnings(&repo_paths.work_tree, &data_dir);
+    let sharing = tracewise_core::share::sharing_warnings(&repo_paths.work_tree, &repo_paths.project_dir());
     let deprecated_lock_flag = tracewise_core::reasons::config_value(&repo_paths.work_tree, "locks", "flag").is_some();
 
     if json {

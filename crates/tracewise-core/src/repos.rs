@@ -37,7 +37,7 @@ pub fn register(work_tree: &Path, data_dir: &Path) -> bool {
 }
 
 pub fn register_in(home: &Path, work_tree: &Path, data_dir: &Path) -> bool {
-    if list_in(home).iter().any(|r| r.work_tree == work_tree) {
+    if list_in(home).iter().any(|r| r.work_tree == work_tree && r.data_dir == data_dir) {
         prune_in(home);
         return false;
     }
@@ -46,7 +46,11 @@ pub fn register_in(home: &Path, work_tree: &Path, data_dir: &Path) -> bool {
         let _ = tracewise_platform::private::create_dir_all(dir);
     }
     // rewrite the surviving entries too, so the file never keeps repositories that are gone
-    let mut text: String = list_in(home).iter().map(|r| format!("{}\t{}\n", r.work_tree.display(), r.data_dir.display())).collect();
+    let mut text: String = list_in(home)
+        .iter()
+        .filter(|r| r.work_tree != work_tree)
+        .map(|r| format!("{}\t{}\n", r.work_tree.display(), r.data_dir.display()))
+        .collect();
     text.push_str(&format!("{}\t{}\n", work_tree.display(), data_dir.display()));
     let tmp = path.with_extension("tmp");
     tracewise_platform::private::write(&tmp, text).is_ok() && fs::rename(&tmp, &path).is_ok()

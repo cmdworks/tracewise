@@ -49,12 +49,12 @@ fn handle_share_action(json: bool, repo_paths: &RepoPaths, action: ShareAction) 
                 eprintln!("tracewise: cannot write .tracewiseconfig: {e}");
                 process::exit(1);
             }
-            if let Err(e) = tracewise_core::share::trust_remote(&repo_paths.data_dir(), &remote) {
+            if let Err(e) = tracewise_core::share::trust_remote(&repo_paths.project_dir(), &remote) {
                 eprintln!("tracewise: cannot record approved remote: {e}");
                 process::exit(1);
             }
             let key_id = if encrypt {
-                match tracewise_core::share::crypt::ensure_key(&repo_paths.data_dir()) {
+                match tracewise_core::share::crypt::ensure_key(&repo_paths.project_dir()) {
                     Ok(id) => Some(id),
                     Err(e) => {
                         eprintln!("tracewise: cannot make the encryption key: {e}");
@@ -81,7 +81,7 @@ fn handle_share_action(json: bool, repo_paths: &RepoPaths, action: ShareAction) 
         ShareAction::Status => handle_share_status(json, repo_paths),
         ShareAction::Key { action } => handle_key_action(json, repo_paths, action),
         ShareAction::Keys { forget } => {
-            let dir = repo_paths.data_dir();
+            let dir = repo_paths.project_dir();
             if let Some(device) = forget {
                 match tracewise_core::share::sign::forget(&dir, &device) {
                     Ok(had) => println!(
@@ -112,7 +112,7 @@ fn handle_share_action(json: bool, repo_paths: &RepoPaths, action: ShareAction) 
                 eprintln!("tracewise: no valid .tracewiseconfig in this repository");
                 process::exit(1);
             };
-            if let Err(e) = tracewise_core::share::trust_remote(&repo_paths.data_dir(), &cfg.remote) {
+            if let Err(e) = tracewise_core::share::trust_remote(&repo_paths.project_dir(), &cfg.remote) {
                 eprintln!("tracewise: cannot approve remote: {e}");
                 process::exit(1);
             }
@@ -133,7 +133,7 @@ fn handle_push(json: bool, repo_paths: &RepoPaths) {
         );
         process::exit(1);
     }
-    match tracewise_core::share::push(&repo_paths.work_tree, &repo_paths.data_dir()) {
+    match tracewise_core::share::push(&repo_paths.work_tree, &repo_paths.project_dir()) {
         Ok(Some((batch_id, count))) => {
             if json {
                 println!("{}", serde_json::json!({ "batch": batch_id, "records": count }));
@@ -156,7 +156,7 @@ fn handle_push(json: bool, repo_paths: &RepoPaths) {
 }
 
 fn handle_fetch(json: bool, repo_paths: &RepoPaths) {
-    match tracewise_core::share::fetch(&repo_paths.work_tree, &repo_paths.data_dir()) {
+    match tracewise_core::share::fetch(&repo_paths.work_tree, &repo_paths.project_dir()) {
         Ok(imported) => {
             if json {
                 println!("{}", serde_json::json!({ "imported": imported }));
@@ -176,7 +176,7 @@ pub(crate) fn rebuild(json: bool, repo_paths: &RepoPaths) {
 }
 
 fn handle_rebuild(json: bool, repo_paths: &RepoPaths) {
-    match tracewise_core::share::rebuild(&repo_paths.work_tree, &repo_paths.data_dir()) {
+    match tracewise_core::share::rebuild(&repo_paths.work_tree, &repo_paths.project_dir()) {
         Ok(count) => {
             if json {
                 println!("{}", serde_json::json!({ "rebuilt": true, "imported": count }));
@@ -198,7 +198,7 @@ fn key_fail(msg: &str) -> ! {
 
 fn handle_key_action(json: bool, repo_paths: &RepoPaths, action: KeyAction) {
     use tracewise_core::share::crypt;
-    let dir = repo_paths.data_dir();
+    let dir = repo_paths.project_dir();
     // the key opens the whole shared history: an agent must not read, add or change it
     if !matches!(action, KeyAction::List) && tracewise_core::model::Actor::from_env().is_some_and(|a| a.kind == "agent") {
         key_fail("refused: agents cannot handle the project key");
@@ -294,7 +294,7 @@ fn handle_key_action(json: bool, repo_paths: &RepoPaths, action: KeyAction) {
 }
 
 fn handle_share_status(json: bool, repo_paths: &RepoPaths) {
-    let dir = repo_paths.data_dir();
+    let dir = repo_paths.project_dir();
     let cfg = tracewise_core::share::read_tracewiseconfig(&repo_paths.work_tree);
     let ring = tracewise_core::share::crypt::load(&dir);
     let warnings = tracewise_core::share::sharing_warnings(&repo_paths.work_tree, &dir);

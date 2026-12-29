@@ -57,10 +57,8 @@ fn check_shim_locks(db: &Database, rel_paths: &[PathBuf], actor: &Actor) {
     for p in rel_paths {
         let p_str = p.to_string_lossy().to_string();
         if let Ok(Some(lock)) = db.get_lock_for_path(&p_str) {
-            let is_same_agent =
-                actor.kind == "agent" && actor.name == lock.holder.name && actor.session.is_some() && actor.session == lock.holder.session;
-
-            if !is_same_agent {
+            // the process chain often gives no session; the agent's pre-command hook, which has it, already checked this command
+            if !lock.holder.is_same(actor) {
                 let holder_name = lock.holder.name.as_deref().unwrap_or("another session");
                 if actor.kind != "human" {
                     eprintln!("tracewise: refused: {} is held by {}", p_str, holder_name);

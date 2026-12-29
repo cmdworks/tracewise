@@ -381,6 +381,11 @@ fn starts_the_project(command: &Commands) -> bool {
 }
 
 fn dispatch_repo_command(json: bool, repo_paths: &RepoPaths, command: Commands) {
+    if util::worktree_unstarted(repo_paths) {
+        if let Err(e) = util::start_worktree(repo_paths) {
+            eprintln!("tracewise: could not start this worktree's history: {e}");
+        }
+    }
     let no_history = !repo_paths.data_dir().join("tracewise.db").is_file();
     if no_history && !json && starts_the_project(&command) && std::env::var_os("TRACEWISE_NO_AUTO_INIT").is_none() {
         eprintln!("tracewise: this project has no history yet; starting it now (the same as `tracewise init`)");
