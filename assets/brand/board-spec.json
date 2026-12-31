@@ -1,0 +1,26 @@
+{
+  "brand": "Tracewise",
+  "tagline": "Know why every line changed",
+  "brief": "A developer tool that records who changed every line of code, when and why, and can undo it.",
+  "adjectives": ["exact", "calm", "trustworthy"],
+  "criteria": "Recognisable at 16 px, works in one colour, reads as a developer tool.",
+  "industry": "developer-tool",
+  "mockups": ["readme","terminal","website","app-icon","social","business-card"],
+  "brand_color": "#E06324",
+  "round": 1,
+  "greyscale": false,
+  "concepts": [
+    {
+      "name": "Semicolon",
+      "symbol": "symbol.svg",
+      "lockup": "lockup-horizontal.svg",
+      "symbol_on_tile": "symbol.svg",
+      "symbol_on_dark": "symbol.svg",
+      "lockup_on_dark": "lockup-horizontal-on-dark.svg",
+      "idea": "A semicolon: there is more to say, and that is the why.",
+      "rationale": ["Read at once by programmers", "Two shapes that hold at favicon size", "One colour plus white"]
+    }
+  ],
+  "recommendation": "Use Semicolon.",
+  "next_steps": ["Approve", "Replace the icons in the repository and app", "Check for similar marks and trademarks"]
+}

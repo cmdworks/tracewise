@@ -157,7 +157,7 @@ fn apply_preset(opts: &mut SetupOptions, preset: &crate::capture_preset::Preset,
 fn ask_preset(env: &Env, presets: &[crate::capture_preset::Preset]) -> usize {
     use crate::ui::{paint, ACCENT, DIM};
     println!("\n  {} {}", paint(ACCENT, "◆ Tracewise setup"), paint(DIM, "· about a minute, never needs sudo"));
-    crate::ui::print_wrapped(2, "A flight recorder for your code: who changed every line, when, and why.", DIM);
+    crate::ui::print_wrapped(2, "Know why every line changed: who changed it, when, and how to undo it.", DIM);
     // only an installation that exists has a current preset; a fresh machine is offered the recommended one
     let current = read_manifest(env)
         .and_then(|_| crate::capture_preset::current(presets, &crate::capture_preset::probe(env)).map(|p| p.name.clone()));

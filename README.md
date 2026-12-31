@@ -11,7 +11,8 @@
 <a href="docs/editors.md"><img alt="Editor extensions" src="https://img.shields.io/badge/editor-extensions-1f2328?style=for-the-badge"/></a>
 <a href="https://github.com/cmdworks/tracewise/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cmdworks/tracewise/ci.yml?branch=main&style=for-the-badge&label=CI"/></a>
 
-A flight recorder for your code.<br>
+**Know why every line changed.**<br>
+git blame for the changes git never saw.<br>
 Who changed every line, when, and why — you, a coding agent, a script or git.<br>
 Recorded. Explained. Reversible.
 

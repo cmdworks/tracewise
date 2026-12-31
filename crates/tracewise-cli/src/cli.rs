@@ -152,7 +152,7 @@ pub fn command() -> clap::Command {
 }
 
 #[derive(Parser, Debug, Clone)]
-#[command(name = "tracewise", version, about = "Tracewise: a flight recorder for code changes by people and coding agents")]
+#[command(name = "tracewise", version, about = "Tracewise: know why every line changed, whether a person or a coding agent changed it")]
 pub struct Cli {
     #[arg(short = 'C', help = "Run as if tracewise was started in <dir> instead of the current working directory")]
     pub directory: Option<PathBuf>,

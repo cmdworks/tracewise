@@ -27,7 +27,7 @@
     "active": true,
     "targets": "all",
     "category": "DeveloperTool",
-    "shortDescription": "A flight recorder for your code",
+    "shortDescription": "Know why every line changed",
     "longDescription": "Shows who changed every line of your code, when and why, and lets you undo it: a live timeline, file history and undo for what Tracewise records.",
     "copyright": "Copyright (C) 2026 Asmat. Released under the GNU GPL v3 or later.",
     "icon": [
